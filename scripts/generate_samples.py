@@ -1,15 +1,46 @@
-"""Generate 3 reproducible synthetic receipt samples (with ground-truth JSON) for Track 01."""
+"""Generate three deterministic fictional receipt images and ground-truth JSON for Track 01.
+
+Creates a clean USD bistro bill, a multi-quantity HKD dim sum receipt with service
+charge and discount, and a realistically blurred and coffee-stained thermal receipt.
+"""
 
 from __future__ import annotations
 
 import json
-import random
+import logging
 from pathlib import Path
+import random
+
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+# Output directory relative to repository root
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SAMPLES_DIR = ROOT_DIR / "samples"
 
+# Default synthetic receipt layout dimensions and paper/ink RGB colors
+RECEIPT_WIDTH_PX = 620
+LINE_HEIGHT_PX = 34
+DEFAULT_PAPER_RGB = (250, 248, 242)
+DEFAULT_INK_RGB = (32, 32, 36)
+THERMAL_PAPER_RGB = (244, 241, 232)
+FADED_INK_RGB = (62, 60, 58)
+TILT_FILL_RGB = (195, 190, 182)
+
+# Deterministic degradation parameters for Sample 03 (reproducible seed)
+DEGRADE_SEED = 42
+SENSOR_NOISE_AMPLITUDE = 14
+THERMAL_CONTRAST_FACTOR = 0.58
+THERMAL_BRIGHTNESS_FACTOR = 1.06
+HANDHELD_TILT_DEGREES = -2.4
+CAMERA_BLUR_RADIUS = 1.65
+
+# Monospace system font search order across macOS and Linux
 FONT_CANDIDATES = [
     "/System/Library/Fonts/Menlo.ttc",
     "/System/Library/Fonts/Supplemental/Courier New.ttf",
@@ -24,13 +55,23 @@ FONT_BOLD_CANDIDATES = [
 
 
 def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Load the first available monospace TrueType font on the host OS.
+
+    Args:
+        size: Font size in points.
+        bold: Whether to prefer bold font candidates.
+
+    Returns:
+        Loaded TrueType font or Pillow default bitmap fallback.
+    """
     candidates = FONT_BOLD_CANDIDATES if bold else FONT_CANDIDATES
     for path in candidates:
-        if Path(path).exists():
-            try:
-                return ImageFont.truetype(path, size=size)
-            except OSError:
-                continue
+        if not Path(path).exists():
+            continue
+        try:
+            return ImageFont.truetype(path, size=size)
+        except OSError:
+            continue
     return ImageFont.load_default()
 
 
@@ -38,112 +79,149 @@ def render_receipt(
     lines: list[tuple[str, str, bool]],
     header_lines: list[str],
     footer_lines: list[str],
-    width: int = 620,
-    bg_color: tuple[int, int, int] = (250, 248, 242),
-    text_color: tuple[int, int, int] = (32, 32, 36),
+    width: int = RECEIPT_WIDTH_PX,
+    bg_color: tuple[int, int, int] = DEFAULT_PAPER_RGB,
+    text_color: tuple[int, int, int] = DEFAULT_INK_RGB,
 ) -> Image.Image:
-    font_h = load_font(24, bold=True)
+    """Render a clean fictional receipt onto an RGB PIL image.
+
+    Args:
+        lines: Sequence of (left_label, right_price, is_bold) rows; "---" draws a rule.
+        header_lines: Centered merchant header lines.
+        footer_lines: Centered footer lines.
+        width: Output receipt canvas width in pixels.
+        bg_color: Paper background RGB tuple.
+        text_color: Ink foreground RGB tuple.
+
+    Returns:
+        Rendered RGB PIL Image of the receipt.
+    """
+    font_header = load_font(24, bold=True)
     font_sub = load_font(17, bold=False)
     font_body = load_font(19, bold=False)
     font_bold = load_font(20, bold=True)
 
-    line_height = 34
-    height = 90 + len(header_lines) * 30 + len(lines) * line_height + len(footer_lines) * 28 + 60
+    height = (
+        90
+        + len(header_lines) * 30
+        + len(lines) * LINE_HEIGHT_PX
+        + len(footer_lines) * 28
+        + 60
+    )
     img = Image.new("RGB", (width, height), bg_color)
     draw = ImageDraw.Draw(img)
 
-    # Subtle paper border
+    # Subtle outer paper border
     draw.rectangle([14, 14, width - 15, height - 15], outline=(220, 216, 208), width=2)
 
-    y = 38
+    y_pos = 38
     for idx, hline in enumerate(header_lines):
-        f = font_h if idx == 0 else font_sub
-        bbox = draw.textbbox((0, 0), hline, font=f)
-        tw = bbox[2] - bbox[0]
-        draw.text(((width - tw) // 2, y), hline, fill=text_color, font=f)
-        y += 34 if idx == 0 else 26
+        font = font_header if idx == 0 else font_sub
+        bbox = draw.textbbox((0, 0), hline, font=font)
+        text_w = bbox[2] - bbox[0]
+        draw.text(((width - text_w) // 2, y_pos), hline, fill=text_color, font=font)
+        y_pos += 34 if idx == 0 else 26
 
-    y += 12
-    draw.line([(36, y), (width - 36, y)], fill=(140, 140, 140), width=1)
-    y += 18
+    y_pos += 12
+    draw.line([(36, y_pos), (width - 36, y_pos)], fill=(140, 140, 140), width=1)
+    y_pos += 18
 
     for left, right, is_bold in lines:
         if left == "---":
-            draw.line([(36, y + 8), (width - 36, y + 8)], fill=(140, 140, 140), width=1)
-            y += 22
+            draw.line([(36, y_pos + 8), (width - 36, y_pos + 8)], fill=(140, 140, 140), width=1)
+            y_pos += 22
             continue
-        f = font_bold if is_bold else font_body
-        draw.text((40, y), left, fill=text_color, font=f)
-        if right:
-            bbox = draw.textbbox((0, 0), right, font=f)
-            rw = bbox[2] - bbox[0]
-            draw.text((width - 40 - rw, y), right, fill=text_color, font=f)
-        y += line_height
 
-    y += 10
-    draw.line([(36, y), (width - 36, y)], fill=(140, 140, 140), width=1)
-    y += 18
+        font = font_bold if is_bold else font_body
+        draw.text((40, y_pos), left, fill=text_color, font=font)
+        if right:
+            bbox = draw.textbbox((0, 0), right, font=font)
+            right_w = bbox[2] - bbox[0]
+            draw.text((width - 40 - right_w, y_pos), right, fill=text_color, font=font)
+        y_pos += LINE_HEIGHT_PX
+
+    y_pos += 10
+    draw.line([(36, y_pos), (width - 36, y_pos)], fill=(140, 140, 140), width=1)
+    y_pos += 18
 
     for fline in footer_lines:
         bbox = draw.textbbox((0, 0), fline, font=font_sub)
-        tw = bbox[2] - bbox[0]
-        draw.text(((width - tw) // 2, y), fline, fill=(90, 90, 95), font=font_sub)
-        y += 26
+        text_w = bbox[2] - bbox[0]
+        draw.text(((width - text_w) // 2, y_pos), fline, fill=(90, 90, 95), font=font_sub)
+        y_pos += 26
 
     return img
 
 
 def degrade_receipt_realistic(img: Image.Image) -> Image.Image:
-    """Apply realistic thermal fading, coffee stain, crease shadow, slight tilt, and camera blur."""
-    rng = random.Random(42)
-    w, h = img.size
+    """Apply thermal fading, crease shadow, coffee-ring stain, noise, tilt, and blur.
+
+    Args:
+        img: Clean receipt RGB image to degrade deterministically.
+
+    Returns:
+        Degraded RGB image simulating a difficult real-world smartphone receipt capture.
+    """
+    rng = random.Random(DEGRADE_SEED)
+    width, height = img.size
     out = img.convert("RGBA")
 
-    # 1. Warm faded thermal paper tint & uneven lighting gradient
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
 
-    # Diagonal crease shadow across the middle items
+    # Diagonal paper fold shadow across middle line items
     for offset in range(-28, 28):
         alpha = int(42 * (1 - abs(offset) / 28))
-        odraw.line([(0, int(h * 0.43) + offset), (w, int(h * 0.36) + offset)], fill=(70, 62, 55, alpha), width=2)
+        odraw.line(
+            [(0, int(height * 0.43) + offset), (width, int(height * 0.36) + offset)],
+            fill=(70, 62, 55, alpha),
+            width=2,
+        )
 
-    # Coffee ring / smudge over right-hand price column on items 2-3
-    cx, cy = int(w * 0.78), int(h * 0.47)
-    for r in range(88, 12, -4):
-        alpha = 18 if r > 66 else 10
-        odraw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(158, 112, 68, alpha))
-    odraw.ellipse([cx - 84, cy - 84, cx + 84, cy + 84], outline=(132, 86, 44, 95), width=5)
+    # Coffee cup ring stain partially covering the right-hand price column
+    cx, cy = int(width * 0.78), int(height * 0.47)
+    for radius in range(88, 12, -4):
+        alpha = 18 if radius > 66 else 10
+        odraw.ellipse(
+            [cx - radius, cy - radius, cx + radius, cy + radius],
+            fill=(158, 112, 68, alpha),
+        )
+    odraw.ellipse(
+        [cx - 84, cy - 84, cx + 84, cy + 84],
+        outline=(132, 86, 44, 95),
+        width=5,
+    )
 
     out = Image.alpha_composite(out, overlay).convert("RGB")
+    out = ImageEnhance.Contrast(out).enhance(THERMAL_CONTRAST_FACTOR)
+    out = ImageEnhance.Brightness(out).enhance(THERMAL_BRIGHTNESS_FACTOR)
 
-    # 2. Reduce contrast (faded thermal ink)
-    out = ImageEnhance.Contrast(out).enhance(0.58)
-    out = ImageEnhance.Brightness(out).enhance(1.06)
-
-    # 3. Add fine sensor grain noise
+    # Inject deterministic fine camera sensor noise
     pixels = out.load()
-    for y in range(0, h, 1):
-        for x in range(0, w, 1):
-            r, g, b = pixels[x, y]
-            n = rng.randint(-14, 14)
-            pixels[x, y] = (
-                max(0, min(255, r + n)),
-                max(0, min(255, g + n)),
-                max(0, min(255, b + n)),
+    for y_idx in range(height):
+        for x_idx in range(width):
+            red, green, blue = pixels[x_idx, y_idx]
+            noise = rng.randint(-SENSOR_NOISE_AMPLITUDE, SENSOR_NOISE_AMPLITUDE)
+            pixels[x_idx, y_idx] = (
+                max(0, min(255, red + noise)),
+                max(0, min(255, green + noise)),
+                max(0, min(255, blue + noise)),
             )
 
-    # 4. Slight handheld camera tilt + out-of-focus blur
-    out = out.rotate(-2.4, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=(195, 190, 182))
-    out = out.filter(ImageFilter.GaussianBlur(radius=1.65))
-    return out
+    out = out.rotate(
+        HANDHELD_TILT_DEGREES,
+        resample=Image.Resampling.BICUBIC,
+        expand=True,
+        fillcolor=TILT_FILL_RGB,
+    )
+    return out.filter(ImageFilter.GaussianBlur(radius=CAMERA_BLUR_RADIUS))
 
 
 def main() -> None:
+    """Generate the three Track 01 benchmark receipt images and ground_truth.json."""
     SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Sample 1: Clean restaurant receipt (USD)
-    s1_img = render_receipt(
+    sample_1 = render_receipt(
         header_lines=[
             "HARBOR STREET BISTRO",
             "128 Pier Ave, Fictional Harbor",
@@ -167,10 +245,9 @@ def main() -> None:
             "Sample 01 - Clean Printed Receipt",
         ],
     )
-    s1_img.save(SAMPLES_DIR / "01_clean_bistro.png")
+    sample_1.save(SAMPLES_DIR / "01_clean_bistro.png")
 
-    # Sample 2: Multi-quantity HK-style cafe receipt with 10% service charge & discount (HKD)
-    s2_img = render_receipt(
+    sample_2 = render_receipt(
         header_lines=[
             "VICTORIA HARBOUR DIM SUM",
             "88 Queensway Fictional Plaza, HK",
@@ -194,10 +271,9 @@ def main() -> None:
             "Sample 02 - Multi-Qty + Service Charge + Discount",
         ],
     )
-    s2_img.save(SAMPLES_DIR / "02_dimsum_discount.png")
+    sample_2.save(SAMPLES_DIR / "02_dimsum_discount.png")
 
-    # Sample 3: Blurry, faded, coffee-stained thermal receipt (Tricky Case!)
-    s3_clean = render_receipt(
+    sample_3_clean = render_receipt(
         header_lines=[
             "NIGHT OWL RAMEN HOUSE",
             "404 Lantern Alley, Fictional Town",
@@ -221,11 +297,10 @@ def main() -> None:
             "Thermal receipt - store away from heat",
             "Sample 03 - Blurry & Stained Difficult Case",
         ],
-        bg_color=(244, 241, 232),
-        text_color=(62, 60, 58),
+        bg_color=THERMAL_PAPER_RGB,
+        text_color=FADED_INK_RGB,
     )
-    s3_degraded = degrade_receipt_realistic(s3_clean)
-    s3_degraded.save(SAMPLES_DIR / "03_blurry_stained.png")
+    degrade_receipt_realistic(sample_3_clean).save(SAMPLES_DIR / "03_blurry_stained.png")
 
     ground_truth = [
         {
@@ -233,15 +308,37 @@ def main() -> None:
             "title": "Clean Bistro Receipt (USD)",
             "difficulty": "standard",
             "filename": "01_clean_bistro.png",
-            "description": "Clean printed restaurant bill with 4 items, sales tax, and included tip.",
+            "description": (
+                "Clean printed restaurant bill with 4 items, sales tax, and included tip."
+            ),
             "expected": {
                 "merchant": "HARBOR STREET BISTRO",
                 "currency": "USD",
                 "items": [
-                    {"name": "Truffle Mushroom Pasta", "quantity": 1, "unit_price": 24.50, "line_total": 24.50},
-                    {"name": "Grilled Atlantic Salmon", "quantity": 1, "unit_price": 31.00, "line_total": 31.00},
-                    {"name": "Craft Citrus Soda", "quantity": 2, "unit_price": 5.50, "line_total": 11.00},
-                    {"name": "Tiramisu Share Plate", "quantity": 1, "unit_price": 15.50, "line_total": 15.50},
+                    {
+                        "name": "Truffle Mushroom Pasta",
+                        "quantity": 1,
+                        "unit_price": 24.50,
+                        "line_total": 24.50,
+                    },
+                    {
+                        "name": "Grilled Atlantic Salmon",
+                        "quantity": 1,
+                        "unit_price": 31.00,
+                        "line_total": 31.00,
+                    },
+                    {
+                        "name": "Craft Citrus Soda",
+                        "quantity": 2,
+                        "unit_price": 5.50,
+                        "line_total": 11.00,
+                    },
+                    {
+                        "name": "Tiramisu Share Plate",
+                        "quantity": 1,
+                        "unit_price": 15.50,
+                        "line_total": 15.50,
+                    },
                 ],
                 "subtotal": 82.00,
                 "tax": 7.38,
@@ -256,15 +353,37 @@ def main() -> None:
             "title": "Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD)",
             "difficulty": "moderate",
             "filename": "02_dimsum_discount.png",
-            "description": "Multi-quantity line items with 10% service charge and negative member discount.",
+            "description": (
+                "Multi-quantity line items with 10% service charge and negative member discount."
+            ),
             "expected": {
                 "merchant": "VICTORIA HARBOUR DIM SUM",
                 "currency": "HKD",
                 "items": [
-                    {"name": "Shrimp Har Gow", "quantity": 2, "unit_price": 42.00, "line_total": 84.00},
-                    {"name": "Pork Siu Mai", "quantity": 3, "unit_price": 36.00, "line_total": 108.00},
-                    {"name": "Crispy Roast Pork", "quantity": 1, "unit_price": 78.00, "line_total": 78.00},
-                    {"name": "Pu-erh Tea Charge", "quantity": 2, "unit_price": 17.00, "line_total": 34.00},
+                    {
+                        "name": "Shrimp Har Gow",
+                        "quantity": 2,
+                        "unit_price": 42.00,
+                        "line_total": 84.00,
+                    },
+                    {
+                        "name": "Pork Siu Mai",
+                        "quantity": 3,
+                        "unit_price": 36.00,
+                        "line_total": 108.00,
+                    },
+                    {
+                        "name": "Crispy Roast Pork",
+                        "quantity": 1,
+                        "unit_price": 78.00,
+                        "line_total": 78.00,
+                    },
+                    {
+                        "name": "Pu-erh Tea Charge",
+                        "quantity": 2,
+                        "unit_price": 17.00,
+                        "line_total": 34.00,
+                    },
                 ],
                 "subtotal": 304.00,
                 "tax": 0.00,
@@ -279,16 +398,44 @@ def main() -> None:
             "title": "Blurry, Tilted & Coffee-Stained Thermal Receipt (USD)",
             "difficulty": "tricky",
             "filename": "03_blurry_stained.png",
-            "description": "Faded thermal ink, coffee ring smudge over prices, crease shadow, slight tilt, and camera blur.",
+            "description": (
+                "Faded thermal ink, coffee ring smudge over prices, crease shadow, "
+                "slight tilt, and camera blur."
+            ),
             "expected": {
                 "merchant": "NIGHT OWL RAMEN HOUSE",
                 "currency": "USD",
                 "items": [
-                    {"name": "Spicy Tonkotsu Ramen", "quantity": 1, "unit_price": 18.80, "line_total": 18.80},
-                    {"name": "Black Garlic Shoyu Ramen", "quantity": 1, "unit_price": 17.50, "line_total": 17.50},
-                    {"name": "Pan-Fried Gyoza", "quantity": 2, "unit_price": 8.60, "line_total": 17.20},
-                    {"name": "Matcha Highball", "quantity": 2, "unit_price": 9.50, "line_total": 19.00},
-                    {"name": "Soft-Boiled Egg Extra", "quantity": 1, "unit_price": 3.50, "line_total": 3.50},
+                    {
+                        "name": "Spicy Tonkotsu Ramen",
+                        "quantity": 1,
+                        "unit_price": 18.80,
+                        "line_total": 18.80,
+                    },
+                    {
+                        "name": "Black Garlic Shoyu Ramen",
+                        "quantity": 1,
+                        "unit_price": 17.50,
+                        "line_total": 17.50,
+                    },
+                    {
+                        "name": "Pan-Fried Gyoza",
+                        "quantity": 2,
+                        "unit_price": 8.60,
+                        "line_total": 17.20,
+                    },
+                    {
+                        "name": "Matcha Highball",
+                        "quantity": 2,
+                        "unit_price": 9.50,
+                        "line_total": 19.00,
+                    },
+                    {
+                        "name": "Soft-Boiled Egg Extra",
+                        "quantity": 1,
+                        "unit_price": 3.50,
+                        "line_total": 3.50,
+                    },
                 ],
                 "subtotal": 76.00,
                 "tax": 6.46,
@@ -304,7 +451,7 @@ def main() -> None:
         json.dumps(ground_truth, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
-    print(f"Generated {len(ground_truth)} reproducible sample receipts in {SAMPLES_DIR}")
+    logger.info("Generated %d reproducible sample receipts in %s", len(ground_truth), SAMPLES_DIR)
 
 
 if __name__ == "__main__":

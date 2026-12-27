@@ -1,39 +1,62 @@
-"""Pydantic data schemas for SplitCheckLocal receipt parsing, auditing, and splitting."""
+"""Pydantic data models for receipt parsing, deterministic auditing, and bill splitting.
+
+Defines the wire contract shared across the local VisionPsy2 client, deterministic
+math verifier, penny-exact splitter, and FastAPI endpoints.
+"""
 
 from __future__ import annotations
 
 from typing import Literal, Optional
+
 from pydantic import BaseModel, Field
+
+# Valid confidence ratings emitted by VisionPsy2-850M or inline human verification
+ConfidenceLevel = Literal["high", "medium", "low"]
+
+# Overall visual legibility classification reported for a receipt image
+ImageQualityLevel = Literal["clear", "moderate", "blurry_or_damaged"]
+
+# Audit issue severities: "error" blocks clean pass; "warning" flags manual review hints
+AuditSeverity = Literal["error", "warning"]
+
+# Distribution strategy for shared tax, service charge, tip, and discount amounts
+ExtraSplitMode = Literal["proportional", "equal"]
 
 
 class ReceiptItem(BaseModel):
-    id: str = Field(..., description="Stable client/server line item identifier")
-    name: str = Field(..., description="Dish or item description")
-    quantity: float = Field(default=1.0, ge=0.0)
-    unit_price: Optional[float] = Field(default=None)
-    line_total: float = Field(..., description="Extended line price")
-    confidence: Literal["high", "medium", "low"] = Field(default="high")
-    visual_note: Optional[str] = Field(default=None)
+    """Single line item extracted from a receipt (monetary values in receipt currency)."""
+
+    id: str = Field(..., description="Stable line item identifier within a receipt")
+    name: str = Field(..., description="Dish or merchandise description without qty prefix")
+    quantity: float = Field(default=1.0, ge=0.0, description="Item count (>= 0)")
+    unit_price: Optional[float] = Field(default=None, description="Per-unit price if printed")
+    line_total: float = Field(..., description="Extended line price (qty * unit_price)")
+    confidence: ConfidenceLevel = Field(default="high")
+    visual_note: Optional[str] = Field(default=None, description="Blur/stain or correction note")
 
 
 class ParsedReceipt(BaseModel):
+    """Structured receipt representation; discount is stored as a non-negative magnitude."""
+
     merchant: str = Field(default="Unknown Merchant")
-    currency: str = Field(default="USD")
-    date: Optional[str] = Field(default=None)
+    currency: str = Field(default="USD", description="ISO-like 3-letter currency code")
+    date: Optional[str] = Field(default=None, description="Printed receipt date if visible")
     items: list[ReceiptItem] = Field(default_factory=list)
     subtotal: Optional[float] = Field(default=None)
     tax: float = Field(default=0.0)
     service_charge: float = Field(default=0.0)
     tip: float = Field(default=0.0)
-    discount: float = Field(default=0.0, description="Positive number representing discount subtracted")
+    discount: float = Field(default=0.0, description="Non-negative discount subtracted from total")
     total: Optional[float] = Field(default=None)
-    image_quality: Literal["clear", "moderate", "blurry_or_damaged"] = Field(default="clear")
+    image_quality: ImageQualityLevel = Field(default="clear")
     uncertainty_notes: list[str] = Field(default_factory=list)
 
 
 class AuditIssue(BaseModel):
+    """Single discrepancy or visual warning produced by the deterministic math auditor."""
+
     code: str
-    severity: Literal["error", "warning"]
+    severity: AuditSeverity
     field: str
     message: str
     expected_value: Optional[float] = None
@@ -42,6 +65,8 @@ class AuditIssue(BaseModel):
 
 
 class MathAuditReport(BaseModel):
+    """Deterministic arithmetic and visual-confidence audit report for a receipt."""
+
     passed: bool
     computed_items_sum: float
     computed_grand_total: float
@@ -54,6 +79,8 @@ class MathAuditReport(BaseModel):
 
 
 class CorrectionStep(BaseModel):
+    """Audit trail record describing an automated self-healing or reconciliation action."""
+
     stage: str
     action: str
     detail: str
@@ -61,6 +88,8 @@ class CorrectionStep(BaseModel):
 
 
 class PassTrace(BaseModel):
+    """Raw prompt, text response, and wall-clock latency for one VisionPsy2 inference call."""
+
     pass_name: str
     prompt_used: str
     raw_model_text: str
@@ -69,6 +98,8 @@ class PassTrace(BaseModel):
 
 
 class AnalyzeReceiptResponse(BaseModel):
+    """Full pipeline payload pairing raw Pass-1 outputs against reconciled final results."""
+
     model_name: str
     raw_receipt: ParsedReceipt
     raw_audit: MathAuditReport
@@ -83,18 +114,33 @@ class AnalyzeReceiptResponse(BaseModel):
 
 
 class ItemAssignment(BaseModel):
+    """Mapping from one receipt line item to the diners sharing that item."""
+
     item_id: str
     diners: list[str] = Field(..., min_length=1)
 
 
 class SplitRequest(BaseModel):
+    """Input payload for calculating per-diner bill totals."""
+
     receipt: ParsedReceipt
     diners: list[str] = Field(..., min_length=1)
     assignments: list[ItemAssignment] = Field(default_factory=list)
-    extra_split_mode: Literal["proportional", "equal"] = Field(default="proportional")
+    extra_split_mode: ExtraSplitMode = Field(default="proportional")
+
+
+class AssignedItemShare(BaseModel):
+    """Single item portion allocated to one diner."""
+
+    item_id: str
+    name: str
+    share_amount: float
+    split_ways: int
 
 
 class DinerShare(BaseModel):
+    """Itemized and total amount owed by one diner after extras and cent reconciliation."""
+
     diner: str
     items_subtotal: float
     tax_share: float
@@ -102,13 +148,45 @@ class DinerShare(BaseModel):
     tip_share: float
     discount_share: float
     total_owed: float
-    assigned_items: list[dict]
+    assigned_items: list[AssignedItemShare]
 
 
 class SplitResponse(BaseModel):
+    """Penny-exact group split breakdown and copy-ready plain-text summary."""
+
     currency: str
     grand_total: float
     reconciled_sum: float
     penny_adjustment_note: Optional[str] = None
     shares: list[DinerShare]
     summary_text: str
+
+
+class VisionServerHealth(BaseModel):
+    """Connectivity status of the local llama-server VisionPsy2-850M endpoint."""
+
+    ok: bool
+    url: str
+    status_code: Optional[int] = None
+    error: Optional[str] = None
+
+
+class HealthResponse(BaseModel):
+    """Top-level health response for the FastAPI application and local VLM server."""
+
+    app: str
+    version: str
+    model: str
+    visionpsy_server: VisionServerHealth
+
+
+class SampleReceiptMeta(BaseModel):
+    """Metadata and ground-truth reference for one bundled benchmark receipt."""
+
+    id: str
+    title: str
+    difficulty: str
+    filename: str
+    description: str
+    image_url: str
+    expected: dict

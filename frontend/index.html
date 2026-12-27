@@ -1,492 +1,15 @@
 <!DOCTYPE html>
+<!--
+  SplitCheckLocal offline web interface.
+  Provides sample receipt loading, local photo upload, Pass-2 zoomed crop inspection,
+  deterministic math audit review, and interactive penny-exact group bill splitting.
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SplitCheckLocal — Local VisionPsy2 Receipt Auditor &amp; Group Splitter</title>
-  <style>
-    :root {
-      --bg: #0b0f14;
-      --surface: #121821;
-      --surface-2: #18202c;
-      --border: #253041;
-      --text: #e8eef6;
-      --muted: #8fa1b8;
-      --accent: #22c55e;
-      --accent-soft: rgba(34, 197, 94, 0.14);
-      --blue: #38bdf8;
-      --blue-soft: rgba(56, 189, 248, 0.14);
-      --amber: #f59e0b;
-      --amber-soft: rgba(245, 158, 11, 0.15);
-      --red: #ef4444;
-      --red-soft: rgba(239, 68, 68, 0.15);
-      --radius: 14px;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-    }
-
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: var(--sans);
-      background: radial-gradient(circle at top right, #132030 0%, var(--bg) 50%);
-      color: var(--text);
-      min-height: 100vh;
-      line-height: 1.5;
-    }
-
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 18px 28px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(11, 15, 20, 0.85);
-      backdrop-filter: blur(12px);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .brand-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #22c55e, #0ea5e9);
-      display: grid;
-      place-items: center;
-      font-weight: 800;
-      color: #05110b;
-      font-size: 18px;
-    }
-    .brand h1 {
-      margin: 0;
-      font-size: 18px;
-      letter-spacing: -0.02em;
-    }
-    .brand p {
-      margin: 0;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-    }
-    .pill.ok { border-color: rgba(34,197,94,0.4); background: var(--accent-soft); color: #86efac; }
-    .pill.err { border-color: rgba(239,68,68,0.4); background: var(--red-soft); color: #fca5a5; }
-    .pill.blue { border-color: rgba(56,189,248,0.4); background: var(--blue-soft); color: #7dd3fc; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-
-    main {
-      max-width: 1380px;
-      margin: 0 auto;
-      padding: 22px 24px 60px;
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px 20px;
-    }
-    .card-title {
-      font-size: 14px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
-      margin: 0 0 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-
-    /* Input bar */
-    .source-bar {
-      display: grid;
-      grid-template-columns: 1.5fr 1fr;
-      gap: 16px;
-      align-items: stretch;
-    }
-    @media (max-width: 960px) {
-      .source-bar, .workspace { grid-template-columns: 1fr !important; }
-    }
-    .samples-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-    }
-    @media (max-width: 680px) {
-      .samples-grid { grid-template-columns: 1fr; }
-    }
-    .sample-btn {
-      text-align: left;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      padding: 12px 13px;
-      color: var(--text);
-      cursor: pointer;
-      transition: all 0.15s ease;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .sample-btn:hover { border-color: var(--blue); transform: translateY(-1px); }
-    .sample-btn.active { border-color: var(--accent); background: rgba(34,197,94,0.08); }
-    .sample-tag {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    .tag-standard { color: #86efac; }
-    .tag-moderate { color: #7dd3fc; }
-    .tag-tricky { color: #fbbf24; }
-    .sample-name { font-size: 13px; font-weight: 600; }
-    .sample-desc { font-size: 11.5px; color: var(--muted); }
-
-    .upload-box {
-      border: 1.5px dashed var(--border);
-      border-radius: 11px;
-      background: var(--surface-2);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      text-align: center;
-      cursor: pointer;
-      transition: border-color 0.15s;
-      gap: 6px;
-    }
-    .upload-box:hover, .upload-box.dragover { border-color: var(--blue); }
-    .upload-box strong { font-size: 13.5px; }
-    .upload-box span { font-size: 12px; color: var(--muted); }
-
-    /* Main 2-column workspace */
-    .workspace {
-      display: grid;
-      grid-template-columns: 420px 1fr;
-      gap: 20px;
-      align-items: start;
-    }
-
-    .receipt-preview {
-      width: 100%;
-      max-height: 520px;
-      object-fit: contain;
-      border-radius: 10px;
-      background: #080b0f;
-      border: 1px solid var(--border);
-    }
-
-    .pass2-box {
-      margin-top: 14px;
-      padding: 12px;
-      border-radius: 10px;
-      background: var(--amber-soft);
-      border: 1px solid rgba(245, 158, 11, 0.35);
-    }
-    .pass2-box h4 {
-      margin: 0 0 8px;
-      font-size: 13px;
-      color: #fde68a;
-    }
-    .pass2-grid {
-      display: grid;
-      grid-template-columns: 110px 1fr;
-      gap: 12px;
-      align-items: start;
-    }
-    .pass2-crop {
-      width: 110px;
-      max-height: 220px;
-      object-fit: contain;
-      border-radius: 6px;
-      border: 1px solid rgba(245, 158, 11, 0.5);
-      background: #fff;
-    }
-    .diff-list {
-      margin: 0;
-      padding-left: 16px;
-      font-size: 12.5px;
-      color: #fef3c7;
-    }
-
-    /* Audit banner */
-    .banner {
-      padding: 13px 16px;
-      border-radius: 11px;
-      margin-bottom: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .banner.pass { background: var(--accent-soft); border: 1px solid rgba(34,197,94,0.4); }
-    .banner.healed { background: var(--blue-soft); border: 1px solid rgba(56,189,248,0.45); }
-    .banner.warn { background: var(--red-soft); border: 1px solid rgba(239,68,68,0.45); }
-    .banner-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-weight: 700;
-      font-size: 14px;
-      gap: 8px;
-    }
-    .banner-sub {
-      font-size: 12.5px;
-      color: var(--text);
-      opacity: 0.92;
-    }
-    .formula-bar {
-      font-family: var(--mono);
-      font-size: 12px;
-      padding: 6px 10px;
-      border-radius: 7px;
-      background: rgba(0, 0, 0, 0.28);
-      display: inline-block;
-      margin-top: 2px;
-    }
-
-    /* Tables & inputs */
-    .table-wrap { overflow-x: auto; }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th {
-      text-align: left;
-      color: var(--muted);
-      font-weight: 600;
-      font-size: 11.5px;
-      text-transform: uppercase;
-      padding: 8px 8px;
-      border-bottom: 1px solid var(--border);
-    }
-    td {
-      padding: 9px 8px;
-      border-bottom: 1px solid rgba(37, 48, 65, 0.65);
-      vertical-align: middle;
-    }
-    tr.flagged { background: rgba(239, 68, 68, 0.08); }
-    tr.healed-row { background: rgba(56, 189, 248, 0.08); }
-
-    input[type="text"], input[type="number"] {
-      background: #0d121a;
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 5px 8px;
-      font-size: 13px;
-      font-family: var(--sans);
-    }
-    input[type="number"] {
-      width: 82px;
-      text-align: right;
-      font-family: var(--mono);
-    }
-    input:focus { outline: none; border-color: var(--blue); }
-
-    .diner-pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-    }
-    .d-pill {
-      padding: 3px 9px;
-      font-size: 11.5px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: #0d121a;
-      color: var(--muted);
-      cursor: pointer;
-      user-select: none;
-      transition: all 0.12s;
-    }
-    .d-pill.on {
-      background: var(--accent-soft);
-      border-color: rgba(34, 197, 94, 0.55);
-      color: #bbf7d0;
-      font-weight: 600;
-    }
-
-    .totals-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-      gap: 10px;
-      margin-top: 14px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
-    }
-    .tot-field label {
-      display: block;
-      font-size: 11px;
-      color: var(--muted);
-      margin-bottom: 4px;
-      text-transform: uppercase;
-    }
-    .tot-field input { width: 100%; }
-
-    .btn {
-      padding: 8px 14px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.14s;
-    }
-    .btn:hover { border-color: var(--blue); }
-    .btn.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #05160c;
-    }
-    .btn.primary:hover { filter: brightness(1.08); }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    .diners-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-    .diner-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      font-size: 12.5px;
-      font-weight: 600;
-    }
-    .diner-chip button {
-      background: none;
-      border: none;
-      color: var(--muted);
-      cursor: pointer;
-      font-size: 14px;
-      padding: 0;
-      line-height: 1;
-    }
-    .diner-chip button:hover { color: var(--red); }
-
-    .shares-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-      margin-top: 12px;
-    }
-    .share-card {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-    }
-    .share-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 6px;
-    }
-    .share-name { font-weight: 700; font-size: 15px; }
-    .share-total { font-family: var(--mono); font-size: 19px; font-weight: 800; color: #86efac; }
-    .share-meta { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
-    .share-items {
-      margin: 0;
-      padding-left: 16px;
-      font-size: 12px;
-      color: #cbd5e1;
-    }
-
-    details {
-      margin-top: 14px;
-      background: #0d121a;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-    }
-    summary {
-      cursor: pointer;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--blue);
-    }
-    pre {
-      margin: 10px 0 0;
-      white-space: pre-wrap;
-      word-break: break-word;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: #cbd5e1;
-      max-height: 260px;
-      overflow-y: auto;
-    }
-
-    .spinner {
-      display: inline-block;
-      width: 16px;
-      height: 16px;
-      border: 2px solid rgba(255,255,255,0.25);
-      border-top-color: var(--blue);
-      border-radius: 50%;
-      animation: spin 0.7s linear infinite;
-      vertical-align: middle;
-      margin-right: 8px;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    .loading-banner {
-      padding: 28px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 14px;
-    }
-    .mini-badge {
-      display: inline-block;
-      padding: 2px 6px;
-      border-radius: 5px;
-      font-size: 10.5px;
-      font-weight: 700;
-      margin-left: 5px;
-    }
-    .mb-healed { background: var(--blue-soft); color: #7dd3fc; }
-    .mb-low { background: var(--red-soft); color: #fca5a5; }
-    .mb-med { background: var(--amber-soft); color: #fde68a; }
-    .item-note { font-size: 11px; color: #93c5fd; margin-top: 3px; }
-  </style>
+  <title>SplitCheckLocal - Local VisionPsy2 Receipt Auditor &amp; Group Splitter</title>
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <header>
@@ -494,58 +17,61 @@
       <div class="brand-icon">SC</div>
       <div>
         <h1>SplitCheckLocal</h1>
-        <p>Privacy-First Local Receipt Auditor &amp; Group Bill Splitter · Powered by QVAC VisionPsy2-850M</p>
+        <p>Privacy-First Local Receipt Auditor &amp; Group Splitter · QVAC VisionPsy2-850M</p>
       </div>
     </div>
+
     <div class="badges">
       <span id="healthPill" class="pill"><span class="dot"></span>Checking local VisionPsy2...</span>
       <span class="pill blue">100% Offline · Zero Cloud Uploads</span>
-      <span id="latencyPill" class="pill" style="display:none;"></span>
+      <span id="latencyPill" class="pill" style="display: none;"></span>
     </div>
   </header>
 
   <main>
-    <!-- Step 1: Sample Switcher & Custom Receipt Upload -->
     <section class="card">
       <div class="card-title">
         <span>1. Load a Sample Receipt or Upload Your Own Photo</span>
-        <span style="font-weight:400; text-transform:none;">All inference runs locally via QVAC VisionPsy2-850M</span>
+        <span class="card-subtitle">All inference runs locally via QVAC VisionPsy2-850M</span>
       </div>
+
       <div class="source-bar">
         <div id="samplesGrid" class="samples-grid"></div>
         <label id="uploadBox" class="upload-box">
-          <input id="fileInput" type="file" accept="image/*" style="display:none;" />
+          <input id="fileInput" type="file" accept="image/*" style="display: none;" />
           <strong>Drop a receipt photo here or click to upload</strong>
           <span>PNG / JPG / WEBP · Processed locally on your device</span>
         </label>
       </div>
     </section>
 
-    <!-- Main 2-column workspace -->
     <section id="emptyState" class="card loading-banner">
-      Select any of the 3 bundled benchmark receipts above (try <strong>Sample 03: Blurry &amp; Stained</strong> to watch Multi-View VisionPsy2 + Math Self-Healing in action!) or upload your own receipt.
+      Select any of the 3 bundled benchmark receipts above (try
+      <strong>Sample 03: Blurry &amp; Stained</strong> to watch Multi-View VisionPsy2 +
+      Math Self-Healing in action) or upload your own receipt.
     </section>
 
-    <section id="loadingState" class="card loading-banner" style="display:none;">
+    <section id="loadingState" class="card loading-banner" style="display: none;">
       <span class="spinner"></span>
-      Running local <strong>QVAC VisionPsy2-850M</strong> extraction + deterministic math-invariant audit...
+      Running local <strong>QVAC VisionPsy2-850M</strong> extraction + deterministic
+      math-invariant audit...
     </section>
 
-    <section id="workspace" class="workspace" style="display:none;">
-      <!-- Left Column: Receipt Image + Pass-2 Zoomed Crop + Model Inspector -->
+    <section id="workspace" class="workspace" style="display: none;">
       <div class="card">
         <div class="card-title">
           <span>2. Receipt Vision &amp; Model Trace</span>
           <span id="qualityBadge" class="pill"></span>
         </div>
+
         <img id="receiptImg" class="receipt-preview" alt="Uploaded receipt" />
 
-        <div id="pass2Box" class="pass2-box" style="display:none;">
+        <div id="pass2Box" class="pass2-box" style="display: none;">
           <h4>Auto-Triggered Pass 2: 3x Zoomed &amp; Sharpened Price Strip</h4>
           <div class="pass2-grid">
             <img id="pass2CropImg" class="pass2-crop" alt="Zoomed price column crop" />
             <div>
-              <div id="pass2Summary" style="font-size:12px; color:#fef3c7; margin-bottom:6px;"></div>
+              <div id="pass2Summary" class="pass2-summary"></div>
               <ul id="pass2Diffs" class="diff-list"></ul>
             </div>
           </div>
@@ -557,8 +83,7 @@
         </details>
       </div>
 
-      <!-- Right Column: Audit Banner + Editable Line Items + Live Group Splitter -->
-      <div style="display:flex; flex-direction:column; gap:18px;">
+      <div class="right-column">
         <div class="card">
           <div class="card-title">
             <span>3. Deterministic Math Audit &amp; Line-Item Verification</span>
@@ -568,9 +93,9 @@
           <div id="auditBanner" class="banner pass"></div>
 
           <div class="diners-bar">
-            <span style="font-size:12px; color:var(--muted); font-weight:600;">DINERS:</span>
-            <div id="dinersList" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
-            <input id="newDinerInput" type="text" placeholder="Add diner..." style="width:130px;" />
+            <span class="diners-label">DINERS:</span>
+            <div id="dinersList" class="diners-list"></div>
+            <input id="newDinerInput" type="text" placeholder="Add diner..." class="diner-input" />
             <button id="addDinerBtn" class="btn" type="button">+ Add</button>
           </div>
 
@@ -579,8 +104,8 @@
               <thead>
                 <tr>
                   <th>Item</th>
-                  <th style="width:65px;">Qty</th>
-                  <th style="width:95px;">Line Price</th>
+                  <th style="width: 65px;">Qty</th>
+                  <th style="width: 95px;">Line Price</th>
                   <th>Assigned Diners (click to toggle)</th>
                 </tr>
               </thead>
@@ -590,27 +115,27 @@
 
           <div class="totals-grid">
             <div class="tot-field">
-              <label>Subtotal</label>
+              <label for="fSubtotal">Subtotal</label>
               <input id="fSubtotal" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label>Tax</label>
+              <label for="fTax">Tax</label>
               <input id="fTax" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label>Service Charge</label>
+              <label for="fService">Service Charge</label>
               <input id="fService" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label>Tip</label>
+              <label for="fTip">Tip</label>
               <input id="fTip" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label>Discount (-)</label>
+              <label for="fDiscount">Discount (-)</label>
               <input id="fDiscount" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label>Grand Total</label>
+              <label for="fTotal">Grand Total</label>
               <input id="fTotal" type="number" step="0.01" />
             </div>
           </div>
@@ -619,449 +144,22 @@
         <div class="card">
           <div class="card-title">
             <span>4. Penny-Exact Group Split</span>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <select id="extraMode" style="background:#0d121a; color:var(--text); border:1px solid var(--border); border-radius:7px; padding:5px 8px; font-size:12px;">
+            <div class="split-controls">
+              <select id="extraMode" class="mode-select">
                 <option value="proportional">Tax/Tip/Discount: Proportional</option>
                 <option value="equal">Tax/Tip/Discount: Split Equally</option>
               </select>
               <button id="copyBtn" class="btn primary" type="button">Copy Split Summary</button>
             </div>
           </div>
-          <div id="reconcileNote" style="font-size:12px; color:var(--muted);"></div>
+
+          <div id="reconcileNote" class="reconcile-note"></div>
           <div id="sharesGrid" class="shares-grid"></div>
         </div>
       </div>
     </section>
   </main>
 
-  <script>
-    const state = {
-      samples: [],
-      activeSampleId: null,
-      analysis: null,
-      receipt: null,
-      audit: null,
-      diners: ["Alice", "Bob", "Charlie"],
-      assignments: {}, // item_id -> Set(dinerNames)
-      lastSplitText: "",
-    };
-
-    const $ = (id) => document.getElementById(id);
-
-    async function checkHealth() {
-      try {
-        const res = await fetch("/api/health");
-        const data = await res.json();
-        const pill = $("healthPill");
-        if (data.visionpsy_server && data.visionpsy_server.ok) {
-          pill.className = "pill ok";
-          pill.innerHTML = `<span class="dot"></span>VisionPsy2-850M Local Ready`;
-        } else {
-          pill.className = "pill err";
-          pill.innerHTML = `<span class="dot"></span>VisionPsy2 Server Offline (port 8081)`;
-        }
-      } catch {
-        $("healthPill").className = "pill err";
-        $("healthPill").innerHTML = `<span class="dot"></span>Backend Unreachable`;
-      }
-    }
-
-    async function loadSamples() {
-      const res = await fetch("/api/samples");
-      state.samples = await res.json();
-      const grid = $("samplesGrid");
-      grid.innerHTML = "";
-      state.samples.forEach((s, i) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "sample-btn";
-        btn.dataset.id = s.id;
-        btn.innerHTML = `
-          <span class="sample-tag tag-${s.difficulty}">Sample 0${i + 1} · ${s.difficulty}</span>
-          <span class="sample-name">${s.title}</span>
-          <span class="sample-desc">${s.description}</span>
-        `;
-        btn.onclick = () => runSample(s);
-        grid.appendChild(btn);
-      });
-    }
-
-    function setLoading(isLoading) {
-      $("emptyState").style.display = "none";
-      $("loadingState").style.display = isLoading ? "block" : "none";
-      $("workspace").style.display = isLoading ? "none" : "grid";
-    }
-
-    async function runSample(sample) {
-      state.activeSampleId = sample.id;
-      document.querySelectorAll(".sample-btn").forEach((b) => {
-        b.classList.toggle("active", b.dataset.id === sample.id);
-      });
-      $("receiptImg").src = sample.image_url;
-      setLoading(true);
-      try {
-        const res = await fetch(`/api/analyze-sample/${sample.id}`, { method: "POST" });
-        if (!res.ok) throw new Error(await res.text());
-        const data = await res.json();
-        applyAnalysis(data);
-      } catch (err) {
-        alert("Analysis failed: " + err.message);
-        setLoading(false);
-      }
-    }
-
-    async function runUpload(file) {
-      state.activeSampleId = null;
-      document.querySelectorAll(".sample-btn").forEach((b) => b.classList.remove("active"));
-      $("receiptImg").src = URL.createObjectURL(file);
-      setLoading(true);
-      try {
-        const form = new FormData();
-        form.append("file", file);
-        const res = await fetch("/api/analyze", { method: "POST", body: form });
-        if (!res.ok) throw new Error(await res.text());
-        const data = await res.json();
-        applyAnalysis(data);
-      } catch (err) {
-        alert("Analysis failed: " + err.message);
-        setLoading(false);
-      }
-    }
-
-    function applyAnalysis(data) {
-      state.analysis = data;
-      state.receipt = structuredClone(data.final_receipt);
-      state.audit = data.final_audit;
-      state.assignments = {};
-      // Default assignment: rotate or share across diners for instant realistic demo
-      state.receipt.items.forEach((item, idx) => {
-        if (idx === state.receipt.items.length - 1 && state.receipt.items.length > 2) {
-          state.assignments[item.id] = new Set(state.diners); // last item shared
-        } else {
-          state.assignments[item.id] = new Set([state.diners[idx % state.diners.length]]);
-        }
-      });
-
-      $("latencyPill").style.display = "inline-flex";
-      $("latencyPill").textContent = `Local Inference: ${(data.total_latency_ms / 1000).toFixed(2)}s`;
-
-      const qBadge = $("qualityBadge");
-      qBadge.textContent = `Image: ${state.receipt.image_quality}`;
-      qBadge.className = state.receipt.image_quality === "blurry_or_damaged" ? "pill err" : "pill ok";
-
-      // Pass-2 inspector
-      if (data.second_pass_triggered && data.pass2_crop_data_url) {
-        $("pass2Box").style.display = "block";
-        $("pass2CropImg").src = data.pass2_crop_data_url;
-        const step = data.auto_corrections[0];
-        $("pass2Summary").textContent = step ? step.detail : "Pass 2 zoomed price column re-read completed.";
-        const ul = $("pass2Diffs");
-        ul.innerHTML = "";
-        (step?.changed_fields || []).forEach((f) => {
-          const li = document.createElement("li");
-          li.textContent = f;
-          ul.appendChild(li);
-        });
-      } else {
-        $("pass2Box").style.display = "none";
-      }
-
-      // Traces
-      const tracesEl = $("tracesContainer");
-      tracesEl.innerHTML = "";
-      data.traces.forEach((t) => {
-        const div = document.createElement("div");
-        div.style.marginTop = "10px";
-        div.innerHTML = `
-          <div style="font-size:12px; font-weight:700; color:#e2e8f0;">${t.pass_name} (${t.latency_ms.toFixed(0)} ms · ${t.image_variant})</div>
-          <pre>${escapeHtml(t.raw_model_text)}</pre>
-        `;
-        tracesEl.appendChild(div);
-      });
-
-      setLoading(false);
-      renderAll();
-    }
-
-    function escapeHtml(s) {
-      return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    }
-
-    function renderAuditBanner() {
-      const a = state.audit;
-      const r = state.receipt;
-      const d = state.analysis;
-      const banner = $("auditBanner");
-
-      const formula = `Items (${a.computed_items_sum.toFixed(2)}) + Tax (${Number(r.tax).toFixed(2)}) + Svc (${Number(r.service_charge).toFixed(2)}) + Tip (${Number(r.tip).toFixed(2)}) - Disc (${Number(r.discount).toFixed(2)}) = ${a.computed_grand_total.toFixed(2)} vs Receipt Total (${r.total != null ? Number(r.total).toFixed(2) : "N/A"})`;
-
-      const healed = d && d.second_pass_triggered && a.passed && d.auto_corrections.some((c) => c.changed_fields.length > 0);
-      if (healed) {
-        banner.className = "banner healed";
-        banner.innerHTML = `
-          <div class="banner-head">
-            <span>✦ Auto-Healed via Multi-View VisionPsy2 + Math Invariant Verification</span>
-            <span>${r.merchant} (${r.currency})</span>
-          </div>
-          <div class="banner-sub">Pass 1 failed subtotal check (diff ${d.raw_audit.subtotal_delta >= 0 ? "+" : ""}${d.raw_audit.subtotal_delta.toFixed(2)}). Pass 2 re-read the 3x zoomed price strip locally and resolved the unique math-verified receipt.</div>
-          <div class="formula-bar">${formula}</div>
-        `;
-      } else if (a.passed && a.low_confidence_item_ids.length === 0) {
-        banner.className = "banner pass";
-        banner.innerHTML = `
-          <div class="banner-head">
-            <span>✓ Math-Invariant Audit Passed — Ready to Split</span>
-            <span>${r.merchant} (${r.currency})</span>
-          </div>
-          <div class="formula-bar">${formula}</div>
-        `;
-      } else {
-        banner.className = "banner warn";
-        const issueText = a.issues.map((i) => `• ${i.message}`).join("<br>");
-        banner.innerHTML = `
-          <div class="banner-head">
-            <span>⚠ Human Verification Needed Before Finalizing Split</span>
-            <span>${r.merchant} (${r.currency})</span>
-          </div>
-          <div class="banner-sub">${issueText}</div>
-          <div class="formula-bar">${formula}</div>
-        `;
-      }
-    }
-
-    function renderDiners() {
-      const list = $("dinersList");
-      list.innerHTML = "";
-      state.diners.forEach((name) => {
-        const chip = document.createElement("span");
-        chip.className = "diner-chip";
-        chip.innerHTML = `${escapeHtml(name)} <button title="Remove">&times;</button>`;
-        chip.querySelector("button").onclick = () => {
-          if (state.diners.length <= 1) return;
-          state.diners = state.diners.filter((x) => x !== name);
-          Object.values(state.assignments).forEach((s) => s.delete(name));
-          renderAll();
-        };
-        list.appendChild(chip);
-      });
-    }
-
-    function renderItems() {
-      const tbody = $("itemsTbody");
-      tbody.innerHTML = "";
-      const lowSet = new Set(state.audit?.low_confidence_item_ids || []);
-
-      state.receipt.items.forEach((item) => {
-        const tr = document.createElement("tr");
-        const isHealed = item.visual_note && item.visual_note.includes("Auto-corrected");
-        if (lowSet.has(item.id)) tr.className = "flagged";
-        else if (isHealed) tr.className = "healed-row";
-
-        const badge = isHealed
-          ? `<span class="mini-badge mb-healed">Pass-2 Fixed</span>`
-          : item.confidence === "low"
-          ? `<span class="mini-badge mb-low">Low Conf</span>`
-          : item.confidence === "medium"
-          ? `<span class="mini-badge mb-med">Check</span>`
-          : "";
-
-        const tdName = document.createElement("td");
-        tdName.innerHTML = `
-          <div style="font-weight:600;">${escapeHtml(item.name)} ${badge}</div>
-          ${item.visual_note ? `<div class="item-note">${escapeHtml(item.visual_note)}</div>` : ""}
-        `;
-
-        const tdQty = document.createElement("td");
-        const qtyIn = document.createElement("input");
-        qtyIn.type = "number";
-        qtyIn.step = "1";
-        qtyIn.style.width = "56px";
-        qtyIn.value = item.quantity;
-        qtyIn.onchange = () => {
-          item.quantity = parseFloat(qtyIn.value) || 1;
-          item.unit_price = +(item.line_total / item.quantity).toFixed(2);
-          reauditAndSplit();
-        };
-        tdQty.appendChild(qtyIn);
-
-        const tdPrice = document.createElement("td");
-        const priceIn = document.createElement("input");
-        priceIn.type = "number";
-        priceIn.step = "0.01";
-        priceIn.value = Number(item.line_total).toFixed(2);
-        priceIn.onchange = () => {
-          item.line_total = parseFloat(priceIn.value) || 0;
-          item.unit_price = item.quantity > 0 ? +(item.line_total / item.quantity).toFixed(2) : item.line_total;
-          item.confidence = "high";
-          item.visual_note = "Human-verified inline";
-          reauditAndSplit();
-        };
-        tdPrice.appendChild(priceIn);
-
-        const tdAssign = document.createElement("td");
-        const pills = document.createElement("div");
-        pills.className = "diner-pills";
-        if (!state.assignments[item.id] || state.assignments[item.id].size === 0) {
-          state.assignments[item.id] = new Set(state.diners);
-        }
-        const assigned = state.assignments[item.id];
-
-        const allBtn = document.createElement("span");
-        allBtn.className = "d-pill" + (assigned.size === state.diners.length ? " on" : "");
-        allBtn.textContent = "All";
-        allBtn.onclick = () => {
-          state.assignments[item.id] = new Set(state.diners);
-          renderItems();
-          computeSplit();
-        };
-        pills.appendChild(allBtn);
-
-        state.diners.forEach((d) => {
-          const p = document.createElement("span");
-          p.className = "d-pill" + (assigned.has(d) ? " on" : "");
-          p.textContent = d;
-          p.onclick = () => {
-            if (assigned.has(d)) {
-              if (assigned.size > 1) assigned.delete(d);
-            } else {
-              assigned.add(d);
-            }
-            renderItems();
-            computeSplit();
-          };
-          pills.appendChild(p);
-        });
-        tdAssign.appendChild(pills);
-
-        tr.append(tdName, tdQty, tdPrice, tdAssign);
-        tbody.appendChild(tr);
-      });
-
-      $("fSubtotal").value = state.receipt.subtotal != null ? Number(state.receipt.subtotal).toFixed(2) : "";
-      $("fTax").value = Number(state.receipt.tax || 0).toFixed(2);
-      $("fService").value = Number(state.receipt.service_charge || 0).toFixed(2);
-      $("fTip").value = Number(state.receipt.tip || 0).toFixed(2);
-      $("fDiscount").value = Number(state.receipt.discount || 0).toFixed(2);
-      $("fTotal").value = state.receipt.total != null ? Number(state.receipt.total).toFixed(2) : "";
-    }
-
-    function syncTotalsFromInputs() {
-      const v = (id) => {
-        const raw = $(id).value;
-        return raw === "" ? null : parseFloat(raw);
-      };
-      state.receipt.subtotal = v("fSubtotal");
-      state.receipt.tax = v("fTax") || 0;
-      state.receipt.service_charge = v("fService") || 0;
-      state.receipt.tip = v("fTip") || 0;
-      state.receipt.discount = Math.abs(v("fDiscount") || 0);
-      state.receipt.total = v("fTotal");
-    }
-
-    async function reauditAndSplit() {
-      syncTotalsFromInputs();
-      const res = await fetch("/api/audit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(state.receipt),
-      });
-      state.audit = await res.json();
-      renderAuditBanner();
-      renderItems();
-      await computeSplit();
-    }
-
-    async function computeSplit() {
-      if (!state.receipt) return;
-      syncTotalsFromInputs();
-      const assignments = state.receipt.items.map((item) => ({
-        item_id: item.id,
-        diners: Array.from(state.assignments[item.id] || state.diners),
-      }));
-      const payload = {
-        receipt: state.receipt,
-        diners: state.diners,
-        assignments,
-        extra_split_mode: $("extraMode").value,
-      };
-      const res = await fetch("/api/split", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      state.lastSplitText = data.summary_text;
-
-      $("reconcileNote").innerHTML = `Reconciled Sum: <strong>${data.currency} ${data.reconciled_sum.toFixed(2)}</strong> / Grand Total: <strong>${data.currency} ${data.grand_total.toFixed(2)}</strong>` +
-        (data.penny_adjustment_note ? ` · ${escapeHtml(data.penny_adjustment_note)}` : " · Exact penny match ✓");
-
-      const grid = $("sharesGrid");
-      grid.innerHTML = "";
-      data.shares.forEach((s) => {
-        const card = document.createElement("div");
-        card.className = "share-card";
-        const itemsLi = s.assigned_items
-          .map((it) => `<li>${escapeHtml(it.name)}: ${data.currency} ${it.share_amount.toFixed(2)}${it.split_ways > 1 ? ` (1/${it.split_ways})` : ""}</li>`)
-          .join("");
-        card.innerHTML = `
-          <div class="share-head">
-            <span class="share-name">${escapeHtml(s.diner)}</span>
-            <span class="share-total">${data.currency} ${s.total_owed.toFixed(2)}</span>
-          </div>
-          <div class="share-meta">
-            Items ${s.items_subtotal.toFixed(2)} · Tax ${s.tax_share.toFixed(2)} · Svc ${s.service_charge_share.toFixed(2)} · Tip ${s.tip_share.toFixed(2)}${s.discount_share > 0 ? ` · Disc -${s.discount_share.toFixed(2)}` : ""}
-          </div>
-          <ul class="share-items">${itemsLi}</ul>
-        `;
-        grid.appendChild(card);
-      });
-    }
-
-    function renderAll() {
-      renderAuditBanner();
-      renderDiners();
-      renderItems();
-      computeSplit();
-    }
-
-    // Event wiring
-    $("addDinerBtn").onclick = () => {
-      const name = $("newDinerInput").value.trim();
-      if (!name || state.diners.includes(name)) return;
-      state.diners.push(name);
-      $("newDinerInput").value = "";
-      renderAll();
-    };
-    $("newDinerInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") $("addDinerBtn").click();
-    });
-    $("reauditBtn").onclick = reauditAndSplit;
-    ["fSubtotal", "fTax", "fService", "fTip", "fDiscount", "fTotal"].forEach((id) => {
-      $(id).addEventListener("change", reauditAndSplit);
-    });
-    $("extraMode").addEventListener("change", computeSplit);
-    $("copyBtn").onclick = async () => {
-      if (!state.lastSplitText) return;
-      await navigator.clipboard.writeText(state.lastSplitText);
-      $("copyBtn").textContent = "Copied ✓";
-      setTimeout(() => ($("copyBtn").textContent = "Copy Split Summary"), 1400);
-    };
-
-    const uploadBox = $("uploadBox");
-    const fileInput = $("fileInput");
-    fileInput.addEventListener("change", (e) => {
-      if (e.target.files[0]) runUpload(e.target.files[0]);
-    });
-    uploadBox.addEventListener("dragover", (e) => { e.preventDefault(); uploadBox.classList.add("dragover"); });
-    uploadBox.addEventListener("dragleave", () => uploadBox.classList.remove("dragover"));
-    uploadBox.addEventListener("drop", (e) => {
-      e.preventDefault();
-      uploadBox.classList.remove("dragover");
-      if (e.dataTransfer.files[0]) runUpload(e.dataTransfer.files[0]);
-    });
-
-    checkHealth();
-    loadSamples();
-  </script>
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>

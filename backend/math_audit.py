@@ -1,18 +1,95 @@
-"""Deterministic math-invariant audit engine for receipt verification."""
+"""Deterministic math-invariant audit engine for receipt verification.
+
+Validates line-item multiplication, subtotal summation, grand-total balance, and
+visual confidence flags without calling any model so arithmetic checks remain exact.
+"""
 
 from __future__ import annotations
 
-from backend.schemas import AuditIssue, MathAuditReport, ParsedReceipt
+from backend.config import PRICE_ROUNDING_TOLERANCE, ROUNDING_HALF_UP_BIAS
+from backend.schemas import AuditIssue, MathAuditReport, ParsedReceipt, ReceiptItem
 
-TOLERANCE = 0.02  # Allow up to 2 cents rounding tolerance
+
+def round_currency(value: float) -> float:
+    """Round a monetary value to two decimal places with positive tie-breaking bias.
+
+    Args:
+        value: Raw floating-point currency amount.
+
+    Returns:
+        Amount rounded to two decimal places.
+    """
+    return round(float(value) + ROUNDING_HALF_UP_BIAS, 2)
 
 
-def round2(value: float) -> float:
-    return round(float(value) + 1e-9, 2)
+def _audit_line_item(item: ReceiptItem) -> tuple[list[AuditIssue], bool]:
+    """Validate visual confidence, non-negativity, and qty * unit_price for one item.
+
+    Args:
+        item: Parsed receipt line item.
+
+    Returns:
+        Tuple of (list of discovered AuditIssue objects, True if confidence is low).
+    """
+    issues: list[AuditIssue] = []
+    is_low_conf = item.confidence == "low"
+
+    if is_low_conf:
+        note = item.visual_note or "blurry or obscured text"
+        issues.append(
+            AuditIssue(
+                code="LOW_VISUAL_CONFIDENCE",
+                severity="warning",
+                field=f"item:{item.id}",
+                message=f"Low visual confidence on '{item.name}' ({note}).",
+            )
+        )
+
+    if item.line_total < 0:
+        issues.append(
+            AuditIssue(
+                code="NEGATIVE_LINE_PRICE",
+                severity="error",
+                field=f"item:{item.id}",
+                message=f"Item '{item.name}' has a negative price ({item.line_total:.2f}).",
+            )
+        )
+
+    if item.unit_price is None or item.quantity <= 0:
+        return issues, is_low_conf
+
+    # Verify qty * unit_price matches the printed extended line total
+    expected_line = round_currency(item.quantity * item.unit_price)
+    delta = round_currency(item.line_total - expected_line)
+    if abs(delta) > PRICE_ROUNDING_TOLERANCE:
+        issues.append(
+            AuditIssue(
+                code="LINE_MULTIPLICATION_MISMATCH",
+                severity="error",
+                field=f"item:{item.id}",
+                message=(
+                    f"Item '{item.name}': qty ({item.quantity:g}) x unit_price "
+                    f"({item.unit_price:.2f}) = {expected_line:.2f}, "
+                    f"but line_total is {item.line_total:.2f} (diff {delta:+.2f})."
+                ),
+                expected_value=expected_line,
+                observed_value=round_currency(item.line_total),
+                delta=delta,
+            )
+        )
+
+    return issues, is_low_conf
 
 
 def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
-    """Verify line-item math, subtotal consistency, grand total, and visual confidence."""
+    """Verify line-item math, subtotal consistency, grand total, and visual quality.
+
+    Args:
+        receipt: Structured receipt parsed from VisionPsy2-850M or edited by a user.
+
+    Returns:
+        MathAuditReport summarizing discrepancies, deltas, and pass/fail status.
+    """
     issues: list[AuditIssue] = []
     low_conf_ids: list[str] = []
 
@@ -26,70 +103,39 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
             )
         )
 
-    items_sum = 0.0
+    items_sum_raw = 0.0
     for item in receipt.items:
-        items_sum += item.line_total
-        if item.confidence == "low":
+        items_sum_raw += item.line_total
+        item_issues, is_low_conf = _audit_line_item(item)
+        issues.extend(item_issues)
+        if is_low_conf:
             low_conf_ids.append(item.id)
-            issues.append(
-                AuditIssue(
-                    code="LOW_VISUAL_CONFIDENCE",
-                    severity="warning",
-                    field=f"item:{item.id}",
-                    message=f"Low visual confidence on '{item.name}' ({item.visual_note or 'blurry/obscured text'}).",
-                )
-            )
-        if item.line_total < 0:
-            issues.append(
-                AuditIssue(
-                    code="NEGATIVE_LINE_PRICE",
-                    severity="error",
-                    field=f"item:{item.id}",
-                    message=f"Item '{item.name}' has a negative price ({item.line_total:.2f}).",
-                )
-            )
-        if item.unit_price is not None and item.quantity > 0:
-            expected_line = round2(item.quantity * item.unit_price)
-            delta = round2(item.line_total - expected_line)
-            if abs(delta) > TOLERANCE:
-                issues.append(
-                    AuditIssue(
-                        code="LINE_MULTIPLICATION_MISMATCH",
-                        severity="error",
-                        field=f"item:{item.id}",
-                        message=(
-                            f"Item '{item.name}': qty ({item.quantity:g}) x unit_price ({item.unit_price:.2f}) "
-                            f"= {expected_line:.2f}, but line_total is {item.line_total:.2f} (diff {delta:+.2f})."
-                        ),
-                        expected_value=expected_line,
-                        observed_value=round2(item.line_total),
-                        delta=delta,
-                    )
-                )
 
-    items_sum = round2(items_sum)
+    items_sum = round_currency(items_sum_raw)
+
+    # Check whether the sum of extracted items reconciles with the printed subtotal
     subtotal_delta = 0.0
     if receipt.subtotal is not None:
-        subtotal_delta = round2(items_sum - receipt.subtotal)
-        if abs(subtotal_delta) > TOLERANCE:
+        subtotal_delta = round_currency(items_sum - receipt.subtotal)
+        if abs(subtotal_delta) > PRICE_ROUNDING_TOLERANCE:
             issues.append(
                 AuditIssue(
                     code="SUBTOTAL_MISMATCH",
                     severity="error",
                     field="subtotal",
                     message=(
-                        f"Sum of extracted items ({items_sum:.2f}) does not match reported subtotal "
-                        f"({receipt.subtotal:.2f}); discrepancy is {subtotal_delta:+.2f}."
+                        f"Sum of extracted items ({items_sum:.2f}) does not match reported "
+                        f"subtotal ({receipt.subtotal:.2f}); discrepancy is {subtotal_delta:+.2f}."
                     ),
-                    expected_value=round2(receipt.subtotal),
+                    expected_value=round_currency(receipt.subtotal),
                     observed_value=items_sum,
                     delta=subtotal_delta,
                 )
             )
 
-    base_for_total = items_sum
-    computed_grand_total = round2(
-        base_for_total
+    # Compute grand total strictly from item sum plus extras minus positive discount magnitude
+    computed_grand_total = round_currency(
+        items_sum
         + receipt.tax
         + receipt.service_charge
         + receipt.tip
@@ -107,8 +153,8 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
             )
         )
     else:
-        total_delta = round2(computed_grand_total - receipt.total)
-        if abs(total_delta) > TOLERANCE:
+        total_delta = round_currency(computed_grand_total - receipt.total)
+        if abs(total_delta) > PRICE_ROUNDING_TOLERANCE:
             issues.append(
                 AuditIssue(
                     code="GRAND_TOTAL_MISMATCH",
@@ -118,7 +164,7 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
                         f"Computed grand total ({computed_grand_total:.2f}) != reported total "
                         f"({receipt.total:.2f}); discrepancy is {total_delta:+.2f}."
                     ),
-                    expected_value=round2(receipt.total),
+                    expected_value=round_currency(receipt.total),
                     observed_value=computed_grand_total,
                     delta=total_delta,
                 )
@@ -135,12 +181,15 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
         )
 
     has_hard_error = any(issue.severity == "error" for issue in issues)
+    reported_sub = round_currency(receipt.subtotal) if receipt.subtotal is not None else None
+    reported_tot = round_currency(receipt.total) if receipt.total is not None else None
+
     return MathAuditReport(
         passed=not has_hard_error,
         computed_items_sum=items_sum,
         computed_grand_total=computed_grand_total,
-        reported_subtotal=round2(receipt.subtotal) if receipt.subtotal is not None else None,
-        reported_total=round2(receipt.total) if receipt.total is not None else None,
+        reported_subtotal=reported_sub,
+        reported_total=reported_tot,
         subtotal_delta=subtotal_delta,
         total_delta=total_delta,
         low_confidence_item_ids=low_conf_ids,

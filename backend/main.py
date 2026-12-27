@@ -1,40 +1,66 @@
-"""FastAPI backend for SplitCheckLocal — Offline VisionPsy2 Receipt Audit & Group Splitter."""
+"""FastAPI application entry point for SplitCheckLocal.
+
+Exposes REST endpoints for local VisionPsy2-850M receipt analysis, deterministic math
+re-auditing, and penny-exact group splitting while serving the zero-build offline UI.
+"""
 
 from __future__ import annotations
 
 import io
 import json
+import logging
 from pathlib import Path
+import sys
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+# Ensure repository root is importable regardless of working directory at launch
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
+import httpx
+from PIL import Image, UnidentifiedImageError
 
+from backend.config import (
+    APP_NAME,
+    APP_VERSION,
+    FRONTEND_DIR,
+    SAMPLES_DIR,
+    AppSettings,
+    load_settings,
+)
 from backend.math_audit import audit_receipt
 from backend.schemas import (
     AnalyzeReceiptResponse,
+    HealthResponse,
     MathAuditReport,
     ParsedReceipt,
+    SampleReceiptMeta,
     SplitRequest,
     SplitResponse,
 )
 from backend.splitter import compute_split
-from backend.vision_client import (
-    VISIONPSY_MODEL_NAME,
-    analyze_receipt_image,
-    check_visionpsy_health,
-)
+from backend.vision_client import analyze_receipt_image, check_visionpsy_health
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-SAMPLES_DIR = ROOT_DIR / "samples"
-FRONTEND_DIR = ROOT_DIR / "frontend"
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+# Single frozen settings instance injected into route handlers via Depends
+SETTINGS = load_settings()
 
 app = FastAPI(
-    title="SplitCheckLocal",
-    description="100% local, privacy-first group receipt splitter powered by QVAC VisionPsy2-850M with math-invariant audit and blurry-receipt self-healing.",
-    version="0.1.0",
+    title=APP_NAME,
+    description=(
+        "100% local, privacy-first group receipt splitter powered by QVAC VisionPsy2-850M "
+        "with deterministic math-invariant auditing and blurry-receipt self-healing."
+    ),
+    version=APP_VERSION,
 )
 
 app.add_middleware(
@@ -50,7 +76,21 @@ if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
 
+def get_settings() -> AppSettings:
+    """Provide the frozen application settings for FastAPI dependency injection.
+
+    Returns:
+        AppSettings loaded at application startup.
+    """
+    return SETTINGS
+
+
 def _load_samples_meta() -> list[dict]:
+    """Load bundled Track 01 benchmark metadata from samples/ground_truth.json.
+
+    Returns:
+        List of raw sample metadata dictionaries, or empty list if missing.
+    """
     gt_path = SAMPLES_DIR / "ground_truth.json"
     if not gt_path.exists():
         return []
@@ -59,80 +99,155 @@ def _load_samples_meta() -> list[dict]:
 
 @app.get("/", include_in_schema=False)
 async def serve_index() -> FileResponse:
+    """Serve the self-contained offline HTML interface.
+
+    Returns:
+        FileResponse pointing to frontend/index.html.
+
+    Raises:
+        HTTPException: 404 if frontend/index.html is missing.
+    """
     index_path = FRONTEND_DIR / "index.html"
     if not index_path.exists():
-        raise HTTPException(status_code=404, detail="Frontend not built yet.")
+        raise HTTPException(status_code=404, detail="Frontend index.html not found.")
     return FileResponse(str(index_path))
 
 
-@app.get("/api/health")
-async def health() -> dict:
-    vlm = await check_visionpsy_health()
-    return {
-        "app": "SplitCheckLocal",
-        "version": "0.1.0",
-        "model": VISIONPSY_MODEL_NAME,
-        "visionpsy_server": vlm,
-    }
+@app.get("/api/health", response_model=HealthResponse)
+async def health(settings: AppSettings = Depends(get_settings)) -> HealthResponse:
+    """Report backend metadata and live health of the local VisionPsy2 llama-server.
+
+    Args:
+        settings: Injected application settings.
+
+    Returns:
+        HealthResponse with server status and active model display name.
+    """
+    vlm_status = await check_visionpsy_health(settings)
+    return HealthResponse(
+        app=APP_NAME,
+        version=APP_VERSION,
+        model=settings.visionpsy_model_name,
+        visionpsy_server=vlm_status,
+    )
 
 
-@app.get("/api/samples")
-async def list_samples() -> list[dict]:
+@app.get("/api/samples", response_model=list[SampleReceiptMeta])
+async def list_samples() -> list[SampleReceiptMeta]:
+    """List bundled sample receipts along with their static image URLs.
+
+    Returns:
+        List of SampleReceiptMeta items matching samples/ground_truth.json.
+    """
     items = _load_samples_meta()
     return [
-        {
+        SampleReceiptMeta(
             **item,
-            "image_url": f"/samples/{item['filename']}",
-        }
+            image_url=f"/samples/{item['filename']}",
+        )
         for item in items
     ]
 
 
 @app.post("/api/analyze", response_model=AnalyzeReceiptResponse)
-async def analyze_uploaded_receipt(file: UploadFile = File(...)) -> AnalyzeReceiptResponse:
+async def analyze_uploaded_receipt(
+    file: UploadFile = File(...),
+    settings: AppSettings = Depends(get_settings),
+) -> AnalyzeReceiptResponse:
+    """Analyze a user-uploaded receipt image through local VisionPsy2 and math audit.
+
+    Args:
+        file: Uploaded multipart image file (PNG, JPEG, or WebP).
+        settings: Injected application settings.
+
+    Returns:
+        AnalyzeReceiptResponse containing raw and reconciled receipt data.
+
+    Raises:
+        HTTPException: 400 for empty/corrupt images, 503 if local llama-server fails.
+    """
     raw_bytes = await file.read()
     if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Empty file uploaded.")
+        raise HTTPException(status_code=400, detail="Uploaded receipt file is empty.")
+
     try:
         img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
-    except Exception as exc:
+    except (UnidentifiedImageError, OSError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
+
     try:
-        return await analyze_receipt_image(img)
-    except Exception as exc:
+        return await analyze_receipt_image(img, settings)
+    except httpx.HTTPError as exc:
+        logger.error("Local VisionPsy2 inference error on upload '%s': %s", file.filename, exc)
         raise HTTPException(
             status_code=503,
-            detail=f"Local VisionPsy2 inference failed (is llama-server running on port 8081?): {exc}",
+            detail=f"Local VisionPsy2 inference failed (check llama-server on port 8081): {exc}",
         ) from exc
 
 
 @app.post("/api/analyze-sample/{sample_id}", response_model=AnalyzeReceiptResponse)
-async def analyze_sample_receipt(sample_id: str) -> AnalyzeReceiptResponse:
+async def analyze_sample_receipt(
+    sample_id: str,
+    settings: AppSettings = Depends(get_settings),
+) -> AnalyzeReceiptResponse:
+    """Run local VisionPsy2 analysis on one of the bundled reproducible sample receipts.
+
+    Args:
+        sample_id: Identifier from samples/ground_truth.json (e.g., "sample_03").
+        settings: Injected application settings.
+
+    Returns:
+        AnalyzeReceiptResponse with Pass-1 raw data and any Pass-2 reconciliation.
+
+    Raises:
+        HTTPException: 404 if sample is missing, 503 if local llama-server fails.
+    """
     samples = _load_samples_meta()
-    match = next((s for s in samples if s["id"] == sample_id), None)
+    match = next((sample for sample in samples if sample["id"] == sample_id), None)
     if not match:
         raise HTTPException(status_code=404, detail=f"Sample '{sample_id}' not found.")
+
     img_path = SAMPLES_DIR / match["filename"]
     if not img_path.exists():
         raise HTTPException(status_code=404, detail=f"Sample image missing: {img_path.name}")
+
     img = Image.open(img_path).convert("RGB")
     try:
-        return await analyze_receipt_image(img)
-    except Exception as exc:
+        return await analyze_receipt_image(img, settings)
+    except httpx.HTTPError as exc:
+        logger.error("Local VisionPsy2 inference error on sample '%s': %s", sample_id, exc)
         raise HTTPException(
             status_code=503,
-            detail=f"Local VisionPsy2 inference failed: {exc}",
+            detail=f"Local VisionPsy2 inference failed for sample '{sample_id}': {exc}",
         ) from exc
 
 
 @app.post("/api/audit", response_model=MathAuditReport)
 async def reaudit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
-    """Re-run deterministic math audit after human-in-the-loop edits."""
+    """Re-run deterministic arithmetic checks after inline human edits.
+
+    Args:
+        receipt: User-modified ParsedReceipt payload.
+
+    Returns:
+        Updated MathAuditReport reflecting the edited values.
+    """
     return audit_receipt(receipt)
 
 
 @app.post("/api/split", response_model=SplitResponse)
 async def split_receipt(req: SplitRequest) -> SplitResponse:
+    """Compute penny-exact diner shares for a receipt.
+
+    Args:
+        req: SplitRequest with receipt, diners, assignments, and extra split mode.
+
+    Returns:
+        SplitResponse with per-diner totals and summary text.
+
+    Raises:
+        HTTPException: 400 if diner list is empty or invalid.
+    """
     try:
         return compute_split(req)
     except ValueError as exc:

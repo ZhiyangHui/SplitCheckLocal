@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Launch local QVAC VisionPsy2-850M via llama-server with Metal offload and non-thinking mode.
+# Inputs: Optional MODEL_FILE, MMPROJ_FILE, VISIONPSY_HOST, and VISIONPSY_PORT env vars.
+# Outputs: OpenAI-compatible multimodal HTTP server on http://127.0.0.1:8081 by default.
+
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

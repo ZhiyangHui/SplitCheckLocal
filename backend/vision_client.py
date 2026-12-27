@@ -1,4 +1,9 @@
-"""Local QVAC VisionPsy2-850M client (via llama-server) with multi-view zoomed crop & math reconciliation."""
+"""Local QVAC VisionPsy2-850M client with multi-view zoomed crop and math reconciliation.
+
+Communicates with a local llama-server OpenAI-compatible endpoint, parses structured
+receipt JSON, and triggers a 3x zoomed price-column re-read whenever deterministic math
+invariants or visual confidence checks fail.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +11,7 @@ import base64
 import io
 import itertools
 import json
-import os
+import logging
 import re
 import time
 from typing import Any
@@ -14,18 +19,44 @@ from typing import Any
 import httpx
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
-from backend.math_audit import TOLERANCE, audit_receipt, round2
+from backend.config import (
+    AUTOCONTRAST_CUTOFF_PERCENT,
+    CONTRAST_ENHANCE_FACTOR,
+    GREEDY_TEMPERATURE,
+    HEALTH_CHECK_TIMEOUT_SECONDS,
+    LARGE_STRIP_UPSCALE_FACTOR,
+    LLAMA_SERVER_MODEL_ALIAS,
+    MAX_DISPUTED_ITEMS_FOR_SEARCH,
+    PASS1_MAX_TOKENS,
+    PASS2_MAX_TOKENS,
+    PRICE_COL_X_END_RATIO,
+    PRICE_COL_X_START_RATIO,
+    PRICE_COL_Y_END_RATIO,
+    PRICE_COL_Y_START_RATIO,
+    PRICE_EXACT_EPSILON,
+    PRICE_ROUNDING_TOLERANCE,
+    SMALL_STRIP_UPSCALE_FACTOR,
+    SMALL_STRIP_WIDTH_THRESHOLD_PX,
+    UNSHARP_PERCENT,
+    UNSHARP_RADIUS,
+    UNSHARP_THRESHOLD,
+    AppSettings,
+    DEFAULT_REPEAT_PENALTY,
+    load_settings,
+)
+from backend.math_audit import audit_receipt, round_currency
 from backend.schemas import (
     AnalyzeReceiptResponse,
     CorrectionStep,
     ParsedReceipt,
     PassTrace,
     ReceiptItem,
+    VisionServerHealth,
 )
 
-VISIONPSY_BASE_URL = os.getenv("VISIONPSY_BASE_URL", "http://127.0.0.1:8081")
-VISIONPSY_MODEL_NAME = os.getenv("VISIONPSY_MODEL_NAME", "qvac/VisionPsy2-850M (q8_0 GGUF via llama.cpp Metal)")
+logger = logging.getLogger(__name__)
 
+# Pass-1 extraction prompt sent after the full receipt image
 PASS1_PROMPT = """Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).
 
 Required JSON schema:
@@ -59,55 +90,120 @@ Strict rules:
 - If a line has "2x Item @ 5.50 ... 11.00", set quantity=2, unit_price=5.50, line_total=11.00.
 - If a price digit is blurry, faded, or stained, set confidence="low" on that item and explain in visual_note. Never invent hidden items."""
 
+# Pass-2 prompt targeting only the 3x zoomed right-aligned price strip
 PASS2_PRICE_COLUMN_PROMPT = """Read EVERY price number from top to bottom in this zoomed, contrast-enhanced receipt price column.
 Inspect each digit carefully under blur (especially 0 vs 8, 3 vs 8, 5 vs 6, 1 vs 7, 2 vs 3).
 Return ONLY a JSON array of numbers in exact top-to-bottom order (do not include commentary or markdown), e.g. [18.80, 17.50, 17.20, 76.00, 6.46, 12.00, 94.46]."""
 
+VALID_CONFIDENCE_LEVELS = {"high", "medium", "low"}
+VALID_IMAGE_QUALITIES = {"clear", "moderate", "blurry_or_damaged"}
+
 
 def _encode_image_data_url(img: Image.Image, fmt: str = "PNG") -> str:
+    """Serialize a PIL image to an inline base64 data URI for llama-server.
+
+    Args:
+        img: Source PIL image.
+        fmt: Image encoding format ("PNG" or "JPEG").
+
+    Returns:
+        Base64 data URL string suitable for OpenAI-compatible image_url payloads.
+    """
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format=fmt)
-    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
     mime = "image/png" if fmt.upper() == "PNG" else "image/jpeg"
-    return f"data:{mime};base64,{b64}"
+    return f"data:{mime};base64,{encoded}"
 
 
 def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
-    """Crop the right-aligned price column, upscale 3x, boost contrast, and sharpen blurry strokes."""
-    w, h = img.size
-    strip = img.crop((int(w * 0.65), int(h * 0.20), int(w * 0.97), int(h * 0.85)))
+    """Crop the right-aligned price strip, upscale, boost contrast, and sharpen strokes.
+
+    Args:
+        img: Original full receipt PIL image.
+
+    Returns:
+        RGB PIL image focused on the right-hand price column for Pass-2 re-reading.
+    """
+    width, height = img.size
+    crop_box = (
+        int(width * PRICE_COL_X_START_RATIO),
+        int(height * PRICE_COL_Y_START_RATIO),
+        int(width * PRICE_COL_X_END_RATIO),
+        int(height * PRICE_COL_Y_END_RATIO),
+    )
+    strip = img.crop(crop_box)
+
     gray = ImageOps.grayscale(strip)
-    auto = ImageOps.autocontrast(gray, cutoff=2)
-    scale = 3.0 if auto.width < 320 else 2.0
-    upscaled = auto.resize((int(auto.width * scale), int(auto.height * scale)), Image.Resampling.LANCZOS)
-    sharpened = upscaled.filter(ImageFilter.UnsharpMask(radius=2.5, percent=220, threshold=2))
-    boosted = ImageEnhance.Contrast(sharpened).enhance(1.6)
+    auto = ImageOps.autocontrast(gray, cutoff=AUTOCONTRAST_CUTOFF_PERCENT)
+    scale = (
+        SMALL_STRIP_UPSCALE_FACTOR
+        if auto.width < SMALL_STRIP_WIDTH_THRESHOLD_PX
+        else LARGE_STRIP_UPSCALE_FACTOR
+    )
+
+    upscaled = auto.resize(
+        (int(auto.width * scale), int(auto.height * scale)),
+        Image.Resampling.LANCZOS,
+    )
+    sharpened = upscaled.filter(
+        ImageFilter.UnsharpMask(
+            radius=UNSHARP_RADIUS,
+            percent=UNSHARP_PERCENT,
+            threshold=UNSHARP_THRESHOLD,
+        )
+    )
+    boosted = ImageEnhance.Contrast(sharpened).enhance(CONTRAST_ENHANCE_FACTOR)
     return boosted.convert("RGB")
 
 
 def _extract_json_block(raw_text: str) -> Any:
+    """Extract and parse the first JSON object or array from raw model text.
+
+    Args:
+        raw_text: Raw assistant message content from VisionPsy2-850M.
+
+    Returns:
+        Parsed JSON value (dict or list).
+
+    Raises:
+        json.JSONDecodeError: If no valid JSON payload can be decoded.
+    """
     text = raw_text.strip()
     fence_match = re.search(r"```(?:json)?\s*([\{\[].*?[\}\]])\s*```", text, flags=re.DOTALL)
     if fence_match:
-        text = fence_match.group(1)
-    else:
-        obj_start, obj_end = text.find("{"), text.rfind("}")
-        arr_start, arr_end = text.find("["), text.rfind("]")
-        if arr_start != -1 and (obj_start == -1 or arr_start < obj_start) and arr_end > arr_start:
-            text = text[arr_start : arr_end + 1]
-        elif obj_start != -1 and obj_end > obj_start:
-            text = text[obj_start : obj_end + 1]
+        return json.loads(fence_match.group(1))
+
+    obj_start, obj_end = text.find("{"), text.rfind("}")
+    arr_start, arr_end = text.find("["), text.rfind("]")
+    if arr_start != -1 and (obj_start == -1 or arr_start < obj_start) and arr_end > arr_start:
+        return json.loads(text[arr_start : arr_end + 1])
+
+    if obj_start != -1 and obj_end > obj_start:
+        return json.loads(text[obj_start : obj_end + 1])
+
     return json.loads(text)
 
 
 def _to_float(val: Any, default: float | None = 0.0) -> float | None:
+    """Coerce numeric or currency-formatted strings into float safely.
+
+    Args:
+        val: Raw JSON value (int, float, string, or None).
+        default: Fallback returned when parsing fails or value is empty.
+
+    Returns:
+        Parsed float or the provided default.
+    """
     if val is None or val == "":
         return default
     if isinstance(val, (int, float)):
         return float(val)
+
     cleaned = re.sub(r"[^0-9.\-]", "", str(val))
     if not cleaned or cleaned in {"-", ".", "-."}:
         return default
+
     try:
         return float(cleaned)
     except ValueError:
@@ -115,52 +211,62 @@ def _to_float(val: Any, default: float | None = 0.0) -> float | None:
 
 
 def _parse_receipt_payload(data: dict[str, Any]) -> ParsedReceipt:
+    """Normalize a raw JSON dictionary from VisionPsy2 into a validated ParsedReceipt.
+
+    Args:
+        data: Decoded Pass-1 JSON object.
+
+    Returns:
+        Validated ParsedReceipt with stable item IDs and positive discount magnitude.
+    """
     raw_items = data.get("items") or []
     items: list[ReceiptItem] = []
+
     for idx, entry in enumerate(raw_items, start=1):
         if not isinstance(entry, dict):
             continue
+
         name = str(entry.get("name") or f"Item {idx}").strip()
         qty = _to_float(entry.get("quantity"), 1.0)
         if qty is None or qty <= 0:
             qty = 1.0
+
         unit_price = _to_float(entry.get("unit_price"), None)
         line_total = _to_float(entry.get("line_total"), None)
         if line_total is None and unit_price is not None:
-            line_total = round2(qty * unit_price)
+            line_total = round_currency(qty * unit_price)
         if line_total is None:
             line_total = 0.0
         if unit_price is None and qty > 0:
-            unit_price = round2(line_total / qty)
+            unit_price = round_currency(line_total / qty)
 
         conf = str(entry.get("confidence") or "high").lower()
-        if conf not in {"high", "medium", "low"}:
+        if conf not in VALID_CONFIDENCE_LEVELS:
             conf = "medium"
 
         vnote = entry.get("visual_note")
-        if vnote is not None:
-            vnote = str(vnote).strip() or None
+        clean_note = str(vnote).strip() or None if vnote is not None else None
 
         items.append(
             ReceiptItem(
                 id=f"item_{idx}",
                 name=name,
                 quantity=qty,
-                unit_price=round2(unit_price) if unit_price is not None else None,
-                line_total=round2(line_total),
+                unit_price=round_currency(unit_price) if unit_price is not None else None,
+                line_total=round_currency(line_total),
                 confidence=conf,  # type: ignore[arg-type]
-                visual_note=vnote,
+                visual_note=clean_note,
             )
         )
 
     img_quality = str(data.get("image_quality") or "clear").lower()
-    if img_quality not in {"clear", "moderate", "blurry_or_damaged"}:
+    if img_quality not in VALID_IMAGE_QUALITIES:
         img_quality = "moderate"
 
-    notes = data.get("uncertainty_notes") or []
-    if isinstance(notes, str):
-        notes = [notes] if notes.strip() else []
-    notes = [str(n).strip() for n in notes if str(n).strip()]
+    raw_notes = data.get("uncertainty_notes") or []
+    if isinstance(raw_notes, str):
+        raw_notes = [raw_notes] if raw_notes.strip() else []
+    notes = [str(note).strip() for note in raw_notes if str(note).strip()]
 
     return ParsedReceipt(
         merchant=str(data.get("merchant") or "Unknown Merchant").strip(),
@@ -178,11 +284,30 @@ def _parse_receipt_payload(data: dict[str, Any]) -> ParsedReceipt:
     )
 
 
-async def _call_visionpsy(img: Image.Image, prompt: str, max_tokens: int = 1536) -> tuple[str, float]:
-    """Call local llama-server OpenAI-compatible endpoint with image BEFORE text."""
+async def _call_visionpsy(
+    img: Image.Image,
+    prompt: str,
+    settings: AppSettings,
+    max_tokens: int = PASS1_MAX_TOKENS,
+) -> tuple[str, float]:
+    """Send a single image-first completion request to the local llama-server endpoint.
+
+    Args:
+        img: PIL image to encode and place before the prompt text.
+        prompt: Instruction text following the image block.
+        settings: Injected runtime configuration holding base URL and timeout.
+        max_tokens: Maximum output tokens allowed for the response.
+
+    Returns:
+        Tuple of (raw assistant text, elapsed latency in milliseconds).
+
+    Raises:
+        httpx.HTTPError: If the local llama-server request fails or times out.
+    """
     data_url = _encode_image_data_url(img, fmt="PNG")
+    # VisionPsy2 requires image content before text and non-thinking template mode
     payload = {
-        "model": "VisionPsy2-850M",
+        "model": LLAMA_SERVER_MODEL_ALIAS,
         "messages": [
             {
                 "role": "user",
@@ -192,23 +317,29 @@ async def _call_visionpsy(img: Image.Image, prompt: str, max_tokens: int = 1536)
                 ],
             }
         ],
-        "temperature": 0.0,
-        "repeat_penalty": 1.0,
+        "temperature": GREEDY_TEMPERATURE,
+        "repeat_penalty": DEFAULT_REPEAT_PENALTY,
         "max_tokens": max_tokens,
         "chat_template_kwargs": {"enable_thinking": False},
     }
 
-    t0 = time.perf_counter()
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        resp = await client.post(f"{VISIONPSY_BASE_URL}/v1/chat/completions", json=payload)
-        resp.raise_for_status()
-        body = resp.json()
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    t_start = time.perf_counter()
+    async with httpx.AsyncClient(timeout=settings.inference_timeout_s) as client:
+        response = await client.post(
+            f"{settings.visionpsy_base_url}/v1/chat/completions",
+            json=payload,
+        )
+        response.raise_for_status()
+        body = response.json()
 
+    elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
     choice = body["choices"][0]["message"]
     content = (choice.get("content") or "").strip()
+
+    # Fallback if a server build routes output to reasoning_content despite template kwargs
     if not content and choice.get("reasoning_content"):
         content = str(choice["reasoning_content"]).strip()
+
     return content, elapsed_ms
 
 
@@ -216,30 +347,38 @@ def _reconcile_multiview_prices(
     raw_receipt: ParsedReceipt,
     pass2_numbers: list[float],
 ) -> tuple[ParsedReceipt | None, CorrectionStep]:
-    """
-    Cross-pass deterministic reconciler:
-    Given Pass-1 item prices and Pass-2 zoomed price-column numbers (both directly read by VisionPsy2-850M),
-    identify disputed line items where Pass 1 != Pass 2, and search ONLY the combinations of actually
-    observed VisionPsy2 values for a UNIQUE combination that satisfies every math invariant.
-    Never invents numbers that VisionPsy2 did not observe.
+    """Resolve disputed line prices across Pass-1 and Pass-2 using exact math invariants.
+
+    Searches only combinations of values directly observed by VisionPsy2-850M in Pass 1
+    or Pass 2 so no ungrounded digits are ever invented.
+
+    Args:
+        raw_receipt: Pass-1 full-receipt parse result.
+        pass2_numbers: Top-to-bottom numbers read from the 3x zoomed price column.
+
+    Returns:
+        Tuple of (uniquely reconciled ParsedReceipt or None, CorrectionStep audit entry).
     """
     n_items = len(raw_receipt.items)
     if n_items == 0 or len(pass2_numbers) < n_items:
         return None, CorrectionStep(
             stage="Pass 2 (Zoomed Price-Column Reconciliation)",
             action="insufficient_numbers",
-            detail=f"Zoomed strip returned {len(pass2_numbers)} numbers for {n_items} line items; kept Pass 1 for review.",
+            detail=(
+                f"Zoomed strip returned {len(pass2_numbers)} numbers for {n_items} line items; "
+                "kept Pass 1 for review."
+            ),
             changed_fields=[],
         )
 
-    pass2_item_prices = [round2(x) for x in pass2_numbers[:n_items]]
+    pass2_item_prices = [round_currency(num) for num in pass2_numbers[:n_items]]
     disputed_indices: list[int] = []
     choices_per_item: list[list[float]] = []
 
     for idx, item in enumerate(raw_receipt.items):
-        p1 = round2(item.line_total)
+        p1 = round_currency(item.line_total)
         p2 = pass2_item_prices[idx]
-        if abs(p1 - p2) > 0.005:
+        if abs(p1 - p2) > PRICE_EXACT_EPSILON:
             disputed_indices.append(idx)
             choices_per_item.append([p1, p2])
         else:
@@ -249,55 +388,65 @@ def _reconcile_multiview_prices(
         return None, CorrectionStep(
             stage="Pass 2 (Zoomed Price-Column Reconciliation)",
             action="views_agreed_still_mismatched",
-            detail="Both full-page and 3x zoomed price strip agreed on every item price, yet math still fails; human check required.",
+            detail=(
+                "Both full-page and 3x zoomed price strip agreed on every item price, "
+                "yet math still fails; human check required."
+            ),
             changed_fields=[],
         )
 
-    if len(disputed_indices) > 10:
+    if len(disputed_indices) > MAX_DISPUTED_ITEMS_FOR_SEARCH:
         return None, CorrectionStep(
             stage="Pass 2 (Zoomed Price-Column Reconciliation)",
             action="too_many_disputed_items",
-            detail=f"{len(disputed_indices)} items differed between Pass 1 and Pass 2; flagging for human review.",
+            detail=(
+                f"{len(disputed_indices)} items differed between Pass 1 and Pass 2; "
+                "flagging for human review."
+            ),
             changed_fields=[],
         )
 
-    # Search exact combinations using ONLY observed Pass-1 / Pass-2 readings
     valid_solutions: list[tuple[ParsedReceipt, list[str]]] = []
     for combo in itertools.product(*choices_per_item):
         candidate = raw_receipt.model_copy(deep=True)
         changed: list[str] = []
+
         for idx, chosen_price in enumerate(combo):
             orig_item = candidate.items[idx]
-            if abs(orig_item.line_total - chosen_price) > 0.005:
-                old_val = orig_item.line_total
-                orig_item.line_total = chosen_price
-                if orig_item.quantity > 0:
-                    orig_item.unit_price = round2(chosen_price / orig_item.quantity)
-                orig_item.confidence = "medium"
-                orig_item.visual_note = (
-                    f"Auto-corrected from Pass-1 {old_val:.2f} -> Pass-2 zoomed crop {chosen_price:.2f} "
-                    f"(verified by subtotal/total math invariant)"
-                )
-                changed.append(f"{orig_item.name}: {old_val:.2f} -> {chosen_price:.2f} (from 3x zoomed strip)")
+            if abs(orig_item.line_total - chosen_price) <= PRICE_EXACT_EPSILON:
+                continue
 
-        # Check if subtotal & grand total invariants BOTH pass cleanly
-        audit = audit_receipt(candidate)
-        if audit.passed:
+            old_val = orig_item.line_total
+            orig_item.line_total = chosen_price
+            if orig_item.quantity > 0:
+                orig_item.unit_price = round_currency(chosen_price / orig_item.quantity)
+            orig_item.confidence = "medium"
+            orig_item.visual_note = (
+                f"Auto-corrected from Pass-1 {old_val:.2f} -> Pass-2 zoomed crop "
+                f"{chosen_price:.2f} (verified by subtotal/total math invariant)"
+            )
+            changed.append(
+                f"{orig_item.name}: {old_val:.2f} -> {chosen_price:.2f} (from 3x zoomed strip)"
+            )
+
+        if audit_receipt(candidate).passed:
             valid_solutions.append((candidate, changed))
 
     if len(valid_solutions) == 1:
         solved_receipt, changed_fields = valid_solutions[0]
         disputed_desc = ", ".join(
-            f"item[{i+1}] ({raw_receipt.items[i].line_total:.2f} vs {pass2_item_prices[i]:.2f})"
-            for i in disputed_indices
+            f"item[{idx + 1}] ({raw_receipt.items[idx].line_total:.2f} vs "
+            f"{pass2_item_prices[idx]:.2f})"
+            for idx in disputed_indices
         )
         return solved_receipt, CorrectionStep(
             stage="Pass 2 (Multi-View VisionPsy2 + Math Reconciliation)",
             action="unique_math_verified_correction",
             detail=(
-                f"Disputed readings between full-page Pass 1 and 3x zoomed price strip: {disputed_desc}. "
-                f"Exactly 1 combination satisfied both subtotal ({solved_receipt.subtotal:.2f}) and "
-                f"grand total ({solved_receipt.total:.2f}) invariants with zero invented digits."
+                f"Disputed readings between full-page Pass 1 and 3x zoomed price strip: "
+                f"{disputed_desc}. Exactly 1 combination satisfied both subtotal "
+                f"({solved_receipt.subtotal:.2f}) and grand total ({solved_receipt.total:.2f}) "
+                "invariants with zero invented digits."
             ),
             changed_fields=changed_fields,
         )
@@ -306,7 +455,10 @@ def _reconcile_multiview_prices(
         return None, CorrectionStep(
             stage="Pass 2 (Multi-View VisionPsy2 + Math Reconciliation)",
             action="ambiguous_multiple_solutions",
-            detail=f"Found {len(valid_solutions)} valid combinations across disputed views; refusing to guess and requiring human confirmation.",
+            detail=(
+                f"Found {len(valid_solutions)} valid combinations across disputed views; "
+                "refusing to guess and requiring human confirmation."
+            ),
             changed_fields=[],
         )
 
@@ -315,23 +467,35 @@ def _reconcile_multiview_prices(
         action="no_exact_match_found",
         detail=(
             f"Tested {2 ** len(disputed_indices)} combinations from Pass-1 and Pass-2 readings; "
-            f"none satisfied the subtotal/total invariant within +/-{TOLERANCE:.2f}. Flagged for human edit."
+            f"none satisfied invariants within +/-{PRICE_ROUNDING_TOLERANCE:.2f}."
         ),
         changed_fields=[],
     )
 
 
-async def analyze_receipt_image(img: Image.Image) -> AnalyzeReceiptResponse:
-    """Run Pass-1 local VisionPsy2 extraction, math audit, and optional Pass-2 zoomed-crop reconciliation."""
+async def analyze_receipt_image(
+    img: Image.Image,
+    settings: AppSettings | None = None,
+) -> AnalyzeReceiptResponse:
+    """Execute Pass-1 extraction, math auditing, and optional Pass-2 zoomed reconciliation.
+
+    Args:
+        img: Receipt PIL image to analyze locally.
+        settings: Optional injected AppSettings; loaded from environment if omitted.
+
+    Returns:
+        AnalyzeReceiptResponse containing raw outputs, corrections, traces, and audit reports.
+    """
+    active_settings = settings or load_settings()
     t_start = time.perf_counter()
     traces: list[PassTrace] = []
     corrections: list[CorrectionStep] = []
     pass2_crop_url: str | None = None
 
-    raw_text_1, lat_1 = await _call_visionpsy(img, PASS1_PROMPT)
+    raw_text_1, lat_1 = await _call_visionpsy(img, PASS1_PROMPT, active_settings, PASS1_MAX_TOKENS)
     traces.append(
         PassTrace(
-            pass_name="Pass 1 — Full Receipt Extraction",
+            pass_name="Pass 1 - Full Receipt Extraction",
             prompt_used=PASS1_PROMPT,
             raw_model_text=raw_text_1,
             latency_ms=lat_1,
@@ -344,7 +508,8 @@ async def analyze_receipt_image(img: Image.Image) -> AnalyzeReceiptResponse:
         if not isinstance(parsed_dict_1, dict):
             raise ValueError("Pass 1 did not return a JSON object")
         raw_receipt = _parse_receipt_payload(parsed_dict_1)
-    except Exception as exc:
+    except (json.JSONDecodeError, ValueError) as exc:
+        logger.warning("Failed to parse Pass-1 VisionPsy2 JSON output: %s", exc)
         raw_receipt = ParsedReceipt(
             merchant="Parse Failed",
             image_quality="blurry_or_damaged",
@@ -364,10 +529,15 @@ async def analyze_receipt_image(img: Image.Image) -> AnalyzeReceiptResponse:
     if should_trigger_pass2 and raw_receipt.items:
         strip_img = crop_and_enhance_price_column(img)
         pass2_crop_url = _encode_image_data_url(strip_img, fmt="PNG")
-        raw_text_2, lat_2 = await _call_visionpsy(strip_img, PASS2_PRICE_COLUMN_PROMPT, max_tokens=256)
+        raw_text_2, lat_2 = await _call_visionpsy(
+            strip_img,
+            PASS2_PRICE_COLUMN_PROMPT,
+            active_settings,
+            PASS2_MAX_TOKENS,
+        )
         traces.append(
             PassTrace(
-                pass_name="Pass 2 — 3x Zoomed & Sharpened Price-Column Re-Read",
+                pass_name="Pass 2 - 3x Zoomed & Sharpened Price-Column Re-Read",
                 prompt_used=PASS2_PRICE_COLUMN_PROMPT,
                 raw_model_text=raw_text_2,
                 latency_ms=lat_2,
@@ -385,17 +555,21 @@ async def analyze_receipt_image(img: Image.Image) -> AnalyzeReceiptResponse:
             if reconciled is not None:
                 final_receipt = reconciled
                 final_audit = audit_receipt(final_receipt)
-        except Exception as exc:
+        except (json.JSONDecodeError, ValueError) as exc:
+            logger.warning("Failed to parse Pass-2 zoomed price array: %s", exc)
             corrections.append(
                 CorrectionStep(
                     stage="Pass 2 (Zoomed Price-Column Re-Read)",
                     action="parse_error",
-                    detail=f"Could not parse zoomed price list ({exc}); retained Pass 1 for human review.",
+                    detail=(
+                        f"Could not parse zoomed price list ({exc}); "
+                        "retained Pass 1 for human review."
+                    ),
                     changed_fields=[],
                 )
             )
 
-    # Safe deterministic fill if subtotal was omitted on receipt
+    # Fill an omitted subtotal directly from verified item totals
     if final_receipt.subtotal is None and final_receipt.items:
         computed_sub = final_audit.computed_items_sum
         final_receipt.subtotal = computed_sub
@@ -409,12 +583,11 @@ async def analyze_receipt_image(img: Image.Image) -> AnalyzeReceiptResponse:
             )
         )
 
-    # Only require blocking human review if hard math errors or low-confidence items remain
     needs_human_review = not final_audit.passed or bool(final_audit.low_confidence_item_ids)
     total_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
 
     return AnalyzeReceiptResponse(
-        model_name=VISIONPSY_MODEL_NAME,
+        model_name=active_settings.visionpsy_model_name,
         raw_receipt=raw_receipt,
         raw_audit=raw_audit,
         final_receipt=final_receipt,
@@ -428,10 +601,28 @@ async def analyze_receipt_image(img: Image.Image) -> AnalyzeReceiptResponse:
     )
 
 
-async def check_visionpsy_health() -> dict[str, Any]:
+async def check_visionpsy_health(settings: AppSettings | None = None) -> VisionServerHealth:
+    """Probe the local llama-server /health endpoint.
+
+    Args:
+        settings: Optional injected AppSettings; loaded from environment if omitted.
+
+    Returns:
+        VisionServerHealth reporting reachability and HTTP status.
+    """
+    active_settings = settings or load_settings()
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            r = await client.get(f"{VISIONPSY_BASE_URL}/health")
-            return {"ok": r.status_code == 200, "status_code": r.status_code, "url": VISIONPSY_BASE_URL}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc), "url": VISIONPSY_BASE_URL}
+        async with httpx.AsyncClient(timeout=HEALTH_CHECK_TIMEOUT_SECONDS) as client:
+            response = await client.get(f"{active_settings.visionpsy_base_url}/health")
+            return VisionServerHealth(
+                ok=response.status_code == 200,
+                status_code=response.status_code,
+                url=active_settings.visionpsy_base_url,
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("Local VisionPsy2 health check failed: %s", exc)
+        return VisionServerHealth(
+            ok=False,
+            url=active_settings.visionpsy_base_url,
+            error=str(exc),
+        )
