@@ -33,12 +33,15 @@ from backend.config import (
     AppSettings,
     load_settings,
 )
+from backend.image_ops import prepare_receipt_image, register_heif_support
 from backend.math_audit import audit_receipt
+from backend.privacy import DEFAULT_FOOTER_REDACT_START_RATIO, redact_receipt_to_data_url
 from backend.schemas import (
     AnalyzeReceiptResponse,
     HealthResponse,
     MathAuditReport,
     ParsedReceipt,
+    RedactResponse,
     SampleReceiptMeta,
     SplitRequest,
     SplitResponse,
@@ -57,6 +60,7 @@ logger = logging.getLogger(__name__)
 
 # Single frozen settings instance injected into route handlers via Depends
 SETTINGS = load_settings()
+HEIF_ENABLED = register_heif_support()
 
 app = FastAPI(
     title=APP_NAME,
@@ -285,3 +289,49 @@ async def settle_trip(req: TripSettlementRequest) -> TripSettlementResponse:
         return compute_trip_settlement(req)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/redact", response_model=RedactResponse)
+async def redact_uploaded_receipt(
+    file: UploadFile = File(...),
+    mode: str = Query(default="blur", pattern="^(blur|solid)$"),
+    start_ratio: float = Query(default=DEFAULT_FOOTER_REDACT_START_RATIO, ge=0.40, le=0.95),
+    rotate: int = Query(default=0),
+) -> RedactResponse:
+    """Locally mask the lower payment/footer band of an uploaded receipt before group sharing.
+
+    Args:
+        file: Uploaded receipt image (PNG, JPEG, WebP, or HEIC).
+        mode: Mask style ("blur" or "solid").
+        start_ratio: Vertical ratio (0.40..0.95) where redaction begins.
+        rotate: Optional clockwise rotation degrees (0, 90, 180, 270).
+
+    Returns:
+        RedactResponse holding a PNG data URL of the locally redacted receipt.
+
+    Raises:
+        HTTPException: 400 if rotation or image file is invalid.
+    """
+    if rotate not in VALID_ROTATION_DEGREES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid rotate={rotate}; must be one of {VALID_ROTATION_DEGREES}.",
+        )
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded receipt file is empty.")
+
+    try:
+        img = Image.open(io.BytesIO(raw_bytes))
+        img.load()
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
+
+    prepared, _ = prepare_receipt_image(img, rotate_clockwise_deg=rotate)
+    redacted_url = redact_receipt_to_data_url(prepared, start_ratio=start_ratio, mode=mode)
+    return RedactResponse(
+        mode=mode,  # type: ignore[arg-type]
+        start_ratio=start_ratio,
+        redacted_data_url=redacted_url,
+    )

@@ -10,8 +10,27 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 import io
+import logging
 
 from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
+
+logger = logging.getLogger(__name__)
+
+
+def register_heif_support() -> bool:
+    """Enable native HEIC/HEIF smartphone photo decoding in Pillow if pillow-heif is installed.
+
+    Returns:
+        True if HEIF/HEIC decoding was registered, False if pillow-heif is unavailable.
+    """
+    try:
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+        return True
+    except ImportError:
+        logger.info("pillow-heif not installed; HEIC/HEIF uploads will be unavailable.")
+        return False
 
 from backend.config import (
     AUTOCONTRAST_CUTOFF_PERCENT,

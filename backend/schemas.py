@@ -124,8 +124,18 @@ class AnalyzeReceiptResponse(BaseModel):
     needs_human_review: bool
     traces: list[PassTrace] = Field(default_factory=list)
     pass2_crop_data_url: Optional[str] = None
+    redacted_preview_data_url: Optional[str] = None
+    sensitive_fields: list[str] = Field(default_factory=list)
     preprocess: Optional[PreprocessInfo] = None
     total_latency_ms: float
+
+
+class RedactResponse(BaseModel):
+    """Response payload for standalone local receipt footer privacy redaction."""
+
+    mode: Literal["blur", "solid"]
+    start_ratio: float
+    redacted_data_url: str
 
 
 class ItemAssignment(BaseModel):

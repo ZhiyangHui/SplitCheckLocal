@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from backend.main import app
 
@@ -97,3 +100,19 @@ def test_analyze_rejects_empty_and_corrupt_upload() -> None:
         files={"file": ("bad.png", b"not-an-image", "image/png")},
     )
     assert bad_rot.status_code == 400
+
+
+def test_redact_endpoint_returns_redacted_png_data_url() -> None:
+    """POST /api/redact must locally mask the payment footer and return a PNG data URI."""
+    img = Image.new("RGB", (300, 500), (248, 246, 240))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+
+    resp = client.post(
+        "/api/redact?mode=solid&start_ratio=0.80",
+        files={"file": ("receipt.png", buf.getvalue(), "image/png")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["mode"] == "solid"
+    assert body["redacted_data_url"].startswith("data:image/png;base64,")

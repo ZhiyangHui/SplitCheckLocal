@@ -38,9 +38,9 @@
       <div class="source-bar">
         <div id="samplesGrid" class="samples-grid"></div>
         <label id="uploadBox" class="upload-box">
-          <input id="fileInput" type="file" accept="image/*" style="display: none;" />
+          <input id="fileInput" type="file" accept="image/*,.heic,.heif" style="display: none;" />
           <strong>Drop a receipt photo here or click to upload</strong>
-          <span>PNG / JPG / WEBP · Processed locally on your device</span>
+          <span>PNG / JPG / WEBP / HEIC (iPhone) · Processed locally on your device</span>
         </label>
       </div>
     </section>
@@ -68,13 +68,24 @@
 
         <div id="preprocessBar" class="preprocess-bar" style="display: none;">
           <span id="preprocessText" class="preprocess-text"></span>
-          <button id="rotateRescanBtn" class="btn btn-sm" type="button" style="display: none;">
-            Rotate 90&deg; &amp; Re-Scan
-          </button>
+          <div class="split-controls">
+            <button id="toggleRedactBtn" class="btn btn-sm" type="button">
+              Blur Footer
+            </button>
+            <button id="downloadRedactedBtn" class="btn btn-sm" type="button">
+              Save Safe Receipt
+            </button>
+            <button id="rotateRescanBtn" class="btn btn-sm" type="button" style="display: none;">
+              Rotate 90&deg; &amp; Re-Scan
+            </button>
+          </div>
         </div>
+
+        <div id="privacyAlert" class="privacy-alert" style="display: none;"></div>
 
         <div id="pass2Box" class="pass2-box" style="display: none;">
           <h4>Auto-Triggered Pass 2: 3x Zoomed &amp; Sharpened Price Strip</h4>
+          <div id="passCompareRow" class="pass-compare-row" style="display: none;"></div>
           <div class="pass2-grid">
             <img id="pass2CropImg" class="pass2-crop" alt="Zoomed price column crop" />
             <div>
@@ -149,6 +160,15 @@
               <label for="fTotal">Grand Total</label>
               <input id="fTotal" type="number" step="0.01" />
             </div>
+          </div>
+
+          <div class="quick-tip-bar">
+            <span class="diners-label">QUICK TIP (% OF SUBTOTAL):</span>
+            <button class="d-pill tip-pct-btn" data-pct="0" type="button">0%</button>
+            <button class="d-pill tip-pct-btn" data-pct="10" type="button">10%</button>
+            <button class="d-pill tip-pct-btn" data-pct="15" type="button">15%</button>
+            <button class="d-pill tip-pct-btn" data-pct="18" type="button">18%</button>
+            <button class="d-pill tip-pct-btn" data-pct="20" type="button">20%</button>
           </div>
         </div>
 

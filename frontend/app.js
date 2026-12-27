@@ -14,7 +14,11 @@ import {
   requestSplit,
   requestTripSettlement,
 } from "/static/api.js";
-import { downloadSplitCardPng, downloadSplitCsv } from "/static/export.js";
+import {
+  downloadDataUrlPng,
+  downloadSplitCardPng,
+  downloadSplitCsv,
+} from "/static/export.js";
 
 // Default table diners and localStorage keys for browser session persistence
 const DEFAULT_DINERS = ["Alice", "Bob", "Charlie"];
@@ -56,6 +60,8 @@ const state = {
   activeSampleId: null,
   uploadedFile: null,
   uploadRotationDeg: 0,
+  originalPreviewUrl: "",
+  showRedactedPreview: false,
   analysis: null,
   receipt: null,
   audit: null,
@@ -158,6 +164,8 @@ async function runSampleAnalysis(sample) {
     btn.classList.toggle("active", btn.dataset.id === sample.id);
   });
 
+  state.originalPreviewUrl = sample.image_url;
+  state.showRedactedPreview = false;
   byId("receiptImg").src = sample.image_url;
   byId("receiptImg").style.transform = "";
   setLoading(true);
@@ -183,7 +191,10 @@ async function runUploadedAnalysis(file, rotateDeg = 0) {
   state.uploadRotationDeg = rotateDeg % 360;
   document.querySelectorAll(".sample-btn").forEach((btn) => btn.classList.remove("active"));
 
-  byId("receiptImg").src = URL.createObjectURL(file);
+  const objectUrl = URL.createObjectURL(file);
+  state.originalPreviewUrl = objectUrl;
+  state.showRedactedPreview = false;
+  byId("receiptImg").src = objectUrl;
   byId("receiptImg").style.transform =
     state.uploadRotationDeg ? `rotate(${state.uploadRotationDeg}deg)` : "";
   setLoading(true);
@@ -225,11 +236,50 @@ function applyAnalysisResult(data) {
     state.receipt.image_quality === "blurry_or_damaged" ? "pill err" : "pill ok";
 
   renderPreprocessBar(data);
+  renderPrivacyAlert(data);
   renderPass2Inspector(data);
   renderTraces(data.traces);
 
   setLoading(false);
   renderWorkspace();
+}
+
+/**
+ * Display a privacy notice when potential card/phone/member tokens were spotted locally.
+ * @param {Object} data AnalyzeReceiptResponse from the backend.
+ */
+function renderPrivacyAlert(data) {
+  const alertEl = byId("privacyAlert");
+  const fields = data.sensitive_fields || [];
+  if (fields.length === 0) {
+    alertEl.style.display = "none";
+    return;
+  }
+  alertEl.style.display = "block";
+  alertEl.innerHTML =
+    `<strong>Local Privacy Shield:</strong> Potential sensitive tokens detected ` +
+    `(${escapeHtml(fields.join(", "))}). Click <strong>Blur Footer</strong> or ` +
+    `<strong>Save Safe Receipt</strong> before sharing in group chat.`;
+}
+
+/**
+ * Update the receipt preview image between original and locally redacted footer views.
+ */
+function syncReceiptPreviewSource() {
+  const imgEl = byId("receiptImg");
+  const toggleBtn = byId("toggleRedactBtn");
+  const redactedUrl = state.analysis?.redacted_preview_data_url;
+
+  if (state.showRedactedPreview && redactedUrl) {
+    imgEl.src = redactedUrl;
+    imgEl.style.transform = "";
+    toggleBtn.textContent = "Show Original";
+  } else {
+    imgEl.src = state.originalPreviewUrl;
+    imgEl.style.transform =
+      state.uploadRotationDeg ? `rotate(${state.uploadRotationDeg}deg)` : "";
+    toggleBtn.textContent = "Blur Footer";
+  }
 }
 
 /**
@@ -268,6 +318,10 @@ function renderPreprocessBar(data) {
   }
   textEl.textContent = tags.join(" · ");
   rotateBtn.style.display = state.uploadedFile ? "inline-block" : "none";
+  const hasRedacted = Boolean(data.redacted_preview_data_url);
+  byId("toggleRedactBtn").style.display = hasRedacted ? "inline-block" : "none";
+  byId("downloadRedactedBtn").style.display = hasRedacted ? "inline-block" : "none";
+  syncReceiptPreviewSource();
 }
 
 /**
@@ -283,6 +337,24 @@ function renderPass2Inspector(data) {
 
   pass2Box.style.display = "block";
   byId("pass2CropImg").src = data.pass2_crop_data_url;
+
+  // Show side-by-side Pass-1 vs Final reconciliation summary when Pass 2 ran
+  const compareRow = byId("passCompareRow");
+  compareRow.style.display = "grid";
+  const rawSub = data.raw_audit.computed_items_sum.toFixed(2);
+  const finSub = data.final_audit.computed_items_sum.toFixed(2);
+  const rawBadge = data.raw_audit.passed
+    ? "Audit PASS"
+    : `Audit FAIL (${data.raw_audit.subtotal_delta >= 0 ? "+" : ""}${data.raw_audit.subtotal_delta.toFixed(2)})`;
+  const finBadge = data.final_audit.passed ? "Audit PASS" : "Needs Review";
+  compareRow.innerHTML = `
+    <div class="compare-chip compare-raw">
+      <strong>Pass 1 Raw:</strong> items=${rawSub} · ${escapeHtml(rawBadge)}
+    </div>
+    <div class="compare-chip compare-fixed">
+      <strong>Pass 2 Final:</strong> items=${finSub} · ${escapeHtml(finBadge)}
+    </div>
+  `;
 
   const summaryParts = (data.auto_corrections || []).map((step) => step.detail);
   byId("pass2Summary").textContent =
@@ -841,6 +913,50 @@ function bindEvents() {
     const nextDeg = (state.uploadRotationDeg + 90) % 360;
     runUploadedAnalysis(state.uploadedFile, nextDeg);
   };
+
+  byId("toggleRedactBtn").onclick = () => {
+    if (!state.analysis?.redacted_preview_data_url) {
+      return;
+    }
+    state.showRedactedPreview = !state.showRedactedPreview;
+    syncReceiptPreviewSource();
+  };
+
+  byId("downloadRedactedBtn").onclick = () => {
+    const url = state.analysis?.redacted_preview_data_url;
+    if (!url || !state.receipt) {
+      return;
+    }
+    downloadDataUrlPng(url, state.receipt.merchant);
+  };
+
+  document.querySelectorAll(".tip-pct-btn").forEach((btn) => {
+    btn.onclick = () => {
+      if (!state.receipt) {
+        return;
+      }
+      syncTotalsFromInputs();
+      const pct = Number(btn.dataset.pct) / 100;
+      const base =
+        state.receipt.subtotal != null
+          ? state.receipt.subtotal
+          : state.receipt.items.reduce((acc, it) => acc + Number(it.line_total || 0), 0);
+      const newTip = Number((base * pct).toFixed(2));
+      state.receipt.tip = newTip;
+      state.receipt.total = Number(
+        (
+          base +
+          Number(state.receipt.tax || 0) +
+          Number(state.receipt.service_charge || 0) +
+          newTip -
+          Math.abs(Number(state.receipt.discount || 0))
+        ).toFixed(2)
+      );
+      byId("fTip").value = newTip.toFixed(2);
+      byId("fTotal").value = state.receipt.total.toFixed(2);
+      handleReauditAndSplit();
+    };
+  });
 
   byId("newDinerInput").addEventListener("keydown", (event) => {
     if (event.key === "Enter") {

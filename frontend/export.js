@@ -207,3 +207,17 @@ export function downloadSplitCsv(receipt, splitData) {
   const blob = new Blob([rows.join("\n") + "\n"], { type: "text/csv;charset=utf-8;" });
   triggerDownload(blob, `splitcheck-${toSlug(receipt.merchant)}.csv`);
 }
+
+/**
+ * Download an inline PNG data URL (such as a locally redacted receipt) directly to disk.
+ * @param {string} dataUrl Base64 PNG data URL.
+ * @param {string} merchant Merchant name for filename slugging.
+ */
+export function downloadDataUrlPng(dataUrl, merchant) {
+  const link = document.createElement("a");
+  link.href = dataUrl;
+  link.download = `splitcheck-redacted-${toSlug(merchant)}.png`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}

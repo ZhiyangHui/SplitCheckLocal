@@ -23,7 +23,7 @@ echo "=== 1. Python syntax (py_compile) ==="
 echo "PASS: py_compile"
 
 echo "=== 2. Package imports ==="
-"$PYTHON_BIN" -c "import backend.config, backend.image_ops, backend.schemas, backend.math_audit, backend.splitter, backend.settlement, backend.vision_client, backend.main, eval.run_eval"
+"$PYTHON_BIN" -c "import backend.config, backend.image_ops, backend.privacy, backend.schemas, backend.math_audit, backend.splitter, backend.settlement, backend.vision_client, backend.main, eval.run_eval"
 echo "PASS: imports"
 
 echo "=== 3. Offline unit & API tests (pytest) ==="

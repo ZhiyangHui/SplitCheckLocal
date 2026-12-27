@@ -37,6 +37,7 @@ from backend.image_ops import (
     prepare_receipt_image,
 )
 from backend.math_audit import audit_receipt, round_currency
+from backend.privacy import detect_sensitive_tokens, redact_receipt_to_data_url
 from backend.schemas import (
     AnalyzeReceiptResponse,
     CorrectionStep,
@@ -640,6 +641,8 @@ async def analyze_receipt_image(
         )
 
     needs_human_review = not final_audit.passed or bool(final_audit.low_confidence_item_ids)
+    sensitive_fields = detect_sensitive_tokens(raw_text_1, final_receipt)
+    redacted_preview_url = redact_receipt_to_data_url(prepared_img, mode="blur")
     total_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
 
     return AnalyzeReceiptResponse(
@@ -653,6 +656,8 @@ async def analyze_receipt_image(
         needs_human_review=needs_human_review,
         traces=traces,
         pass2_crop_data_url=pass2_crop_url,
+        redacted_preview_data_url=redacted_preview_url,
+        sensitive_fields=sensitive_fields,
         preprocess=preprocess_info,
         total_latency_ms=total_ms,
     )

@@ -19,7 +19,7 @@ EVAL_DIR = REPO_ROOT / "eval"
 
 # Application metadata
 APP_NAME = "SplitCheckLocal"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 # Smartphone capture normalization bounds (prevents 12MP+ payloads stalling local inference)
 MAX_INPUT_LONG_EDGE_PX = 1600

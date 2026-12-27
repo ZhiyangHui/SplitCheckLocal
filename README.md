@@ -10,7 +10,7 @@ Splitting group restaurant or grocery receipts is an everyday headache, especial
 
 **SplitCheckLocal** runs **100% offline** on a consumer laptop using **QVAC VisionPsy2-850M** and wraps it in a **Multi-View Visual Re-Read + Deterministic Math-Invariant Verification** loop:
 
-1. **Smartphone Photo Normalization (`backend/image_ops.py`)**: Automatically applies EXIF portrait orientation (`exif_transpose`), trims dark tabletop margins, caps oversized 12MP-48MP captures at 1600 px for fast local inference, and supports 1-click 90-degree rotation re-scans in the UI.
+1. **Smartphone Photo Normalization & Privacy Shield (`backend/image_ops.py`, `backend/privacy.py`)**: Supports native iPhone **HEIC/HEIF** plus PNG/JPG/WebP, applies EXIF portrait orientation, trims dark tabletop margins, caps oversized captures at 1600 px, flags sensitive payment/PII patterns locally, and lets users blur/download a redacted payment footer before sharing in group chats.
 2. **Pass 1 - Local Full-Receipt Extraction (`VisionPsy2-850M`)**: Reads merchant, normalized currency (`HK$`/`USD`/`CNY`/etc.), line items (`qty`, `unit_price`, `line_total`), subtotal, tax, service charge, tip, discount, and visual confidence into structured JSON.
 3. **Deterministic Math-Invariant Audit & OCR Fix Hints (`backend/math_audit.py`)**: Pure Python verification checks:
    - `qty * unit_price == line_total`
@@ -82,6 +82,9 @@ Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt
 # Live VisionPsy2 evaluation (requires ./scripts/start_visionpsy.sh running on port 8081)
 .venv/bin/python scripts/generate_samples.py
 .venv/bin/python -m eval.run_eval
+
+# Batch-process multiple receipts directly from the terminal
+.venv/bin/python -m scripts.batch_split samples/01_clean_bistro.png samples/03_blurry_stained.png --diners Alice,Bob,Charlie
 ```
 
 ---
@@ -91,7 +94,8 @@ Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt
 | Path | Role |
 |---|---|
 | `backend/config.py` | Repo-relative paths, named numerical constants, and frozen `AppSettings` |
-| `backend/image_ops.py` | Foreground tabletop auto-trimming, 3x price-column crop, and shadow normalization |
+| `backend/image_ops.py` | HEIC opener, EXIF auto-orientation, desk trimming, 3x price strip crop, shadow removal |
+| `backend/privacy.py` | Local PII/card-digit pattern detection and payment-footer redaction |
 | `backend/schemas.py` | Pydantic models for receipt parsing, auditing, splitting, and trip settlement |
 | `backend/vision_client.py` | Local VisionPsy2-850M client and cross-pass multi-view reconciler |
 | `backend/math_audit.py` | Deterministic arithmetic verifier (line qty, subtotal, grand total, confidence) |
