@@ -19,7 +19,11 @@ EVAL_DIR = REPO_ROOT / "eval"
 
 # Application metadata
 APP_NAME = "SplitCheckLocal"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
+
+# Smartphone capture normalization bounds (prevents 12MP+ payloads stalling local inference)
+MAX_INPUT_LONG_EDGE_PX = 1600
+VALID_ROTATION_DEGREES = (0, 90, 180, 270)
 
 # Deterministic audit and currency rounding tolerances (in receipt currency units)
 PRICE_ROUNDING_TOLERANCE = 0.02

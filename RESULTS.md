@@ -10,10 +10,10 @@
 
 | Example | Difficulty | Pass-1 Exact Match | Pass-1 Math Audit | Pass-2 Triggered | Final Exact Match | Final Math Audit | Needs Human Review | Total Latency |
 |---|---|---|---|---|---|---|---|---:|
-| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2057 ms |
-| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2049 ms |
-| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (4/5) | FAIL | Yes | PASS (5/5) | PASS | No | 2830 ms |
-| 4. Obscured Price Ink Blot (Human Fallback Test, USD) | `extreme` | PASS (3/3) | PASS | Yes | PASS (3/3) | PASS | Yes | 2555 ms |
+| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2297 ms |
+| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2161 ms |
+| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (4/5) | FAIL | Yes | PASS (5/5) | PASS | No | 3212 ms |
+| 4. Obscured Price Ink Blot (Human Fallback Test, USD) | `extreme` | PASS (3/3) | PASS | Yes | PASS (3/3) | PASS | Yes | 2490 ms |
 
 ---
 ## Example 1: Clean Bistro Receipt (USD)
@@ -34,14 +34,14 @@
 
 - **Expected Totals:** Subtotal=`82.00` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2052 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2290 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Truffle Mushroom Pasta | 1 | 24.50 | 24.50 | `high` | - |
 | 2 | Grilled Atlantic Salmon | 1 | 31.00 | 31.00 | `high` | - |
-| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `medium` | - |
+| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `high` | - |
 | 4 | Tiramisu Share Plate | 1 | 15.50 | 15.50 | `high` | - |
 
 - **Totals:** Subtotal=`82.0` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
@@ -77,7 +77,7 @@
       "quantity": 2,
       "unit_price": 5.50,
       "line_total": 11.00,
-      "confidence": "medium"
+      "confidence": "high"
     },
     {
       "name": "Tiramisu Share Plate",
@@ -99,14 +99,14 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2057 ms)
+### 4. Final Result & Corrections Applied (Total 2297 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Truffle Mushroom Pasta | 1 | 24.50 | 24.50 | `high` | - |
 | 2 | Grilled Atlantic Salmon | 1 | 31.00 | 31.00 | `high` | - |
-| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `medium` | - |
+| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `high` | - |
 | 4 | Tiramisu Share Plate | 1 | 15.50 | 15.50 | `high` | - |
 
 - **Totals:** Subtotal=`82.0` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
@@ -134,7 +134,7 @@
 
 - **Expected Totals:** Subtotal=`304.00` | Tax=`0.00` | Service=`30.40` | Tip=`0.00` | Discount=`-20.00` | **Grand Total=`314.40`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2045 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2154 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -199,7 +199,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2049 ms)
+### 4. Final Result & Corrections Applied (Total 2161 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -235,7 +235,7 @@
 
 - **Expected Totals:** Subtotal=`76.00` | Tax=`6.46` | Service=`0.00` | Tip=`12.00` | Discount=`-0.00` | **Grand Total=`94.46`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2384 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2508 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -310,7 +310,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2830 ms)
+### 4. Final Result & Corrections Applied (Total 3212 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -345,14 +345,14 @@
 
 - **Expected Totals:** Subtotal=`44.00` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2021 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 1980 ms)
 - **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Avocado Street Nachos | 1 | 14.00 | 14.00 | `high` | - |
 | 2 | Crispy Duck Tacos | 2 | 12.00 | 24.00 | `low` | blurred |
-| 3 | Lime Agua Fresca | 1 | 6.00 | 6.00 | `medium` | faded |
+| 3 | Lime Agua Fresca | 1 | 6.00 | 6.00 | `medium` | - |
 
 - **Totals:** Subtotal=`44.0` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
 
@@ -391,7 +391,7 @@
       "unit_price": 6.00,
       "line_total": 6.00,
       "confidence": "medium",
-      "visual_note": "faded"
+      "visual_note": null
     }
   ],
   "subtotal": 44.00,
@@ -401,19 +401,19 @@
   "discount": 0.00,
   "total": 54.52,
   "image_quality": "blurry_or_damaged",
-  "uncertainty_notes": ["blurred"]
+  "uncertainty_notes": ["blurred price for Crispy Duck Tacos"]
 }
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2555 ms)
+### 4. Final Result & Corrections Applied (Total 2490 ms)
 - **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Avocado Street Nachos | 1 | 14.00 | 14.00 | `high` | - |
 | 2 | Crispy Duck Tacos | 2 | 12.00 | 24.00 | `low` | blurred |
-| 3 | Lime Agua Fresca | 1 | 6.00 | 6.00 | `medium` | faded |
+| 3 | Lime Agua Fresca | 1 | 6.00 | 6.00 | `medium` | - |
 
 - **Totals:** Subtotal=`44.0` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
 

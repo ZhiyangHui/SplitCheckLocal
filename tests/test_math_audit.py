@@ -88,3 +88,20 @@ def test_low_confidence_item_recorded_as_warning() -> None:
     assert report.passed is True
     assert report.low_confidence_item_ids == ["item_1"]
     assert any(issue.code == "LOW_VISUAL_CONFIDENCE" for issue in report.issues)
+
+
+def test_discrepancy_hints_detect_single_digit_ocr_confusion() -> None:
+    """Misreading 18.80 as 18.00 must emit a targeted 0->8 OCR fix hint."""
+    receipt = ParsedReceipt(
+        merchant="Ramen Shop",
+        currency="USD",
+        items=[
+            ReceiptItem(id="item_1", name="Spicy Ramen", quantity=1, unit_price=18.00, line_total=18.00),
+            ReceiptItem(id="item_2", name="Tea", quantity=1, unit_price=4.00, line_total=4.00),
+        ],
+        subtotal=22.80,
+        total=22.80,
+    )
+    report = audit_receipt(receipt)
+    assert report.passed is False
+    assert any("Spicy Ramen" in hint and "0->8" in hint for hint in report.discrepancy_hints)

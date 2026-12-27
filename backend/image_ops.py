@@ -1,12 +1,14 @@
-"""Receipt image preprocessing, foreground auto-trimming, and Pass-2 enhancement helpers.
+"""Receipt image preprocessing, EXIF auto-orientation, trimming, and Pass-2 enhancement.
 
-Uses pure Pillow image operations (zero heavy native vision dependencies) so the
-pipeline stays fast, deterministic, and trivial to reproduce across macOS, Linux, and Windows.
+Uses pure Pillow operations (zero heavy native vision dependencies) so smartphone
+photos with EXIF rotation, 12MP+ dimensions, and dark tabletop margins are normalized
+cleanly before local VisionPsy2-850M inference.
 """
 
 from __future__ import annotations
 
 import base64
+from dataclasses import dataclass
 import io
 
 from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
@@ -15,6 +17,7 @@ from backend.config import (
     AUTOCONTRAST_CUTOFF_PERCENT,
     CONTRAST_ENHANCE_FACTOR,
     LARGE_STRIP_UPSCALE_FACTOR,
+    MAX_INPUT_LONG_EDGE_PX,
     PRICE_COL_X_END_RATIO,
     PRICE_COL_X_START_RATIO,
     PRICE_COL_Y_END_RATIO,
@@ -35,6 +38,27 @@ SHADOW_BLUR_RADIUS_PX = 24
 FULL_ENHANCE_MIN_WIDTH_PX = 960
 FULL_ENHANCE_UPSCALE_CAP = 1.8
 FULL_ENHANCE_CONTRAST = 1.65
+
+
+@dataclass(frozen=True)
+class PreprocessSummary:
+    """Metadata describing smartphone image normalization applied prior to Pass 1.
+
+    Attributes:
+        original_size: Input (width, height) in pixels before orientation/resize.
+        processed_size: Output (width, height) in pixels fed to VisionPsy2-850M.
+        exif_transposed: True if EXIF orientation tag rotated or flipped the photo.
+        manual_rotation_deg: Extra clockwise rotation degrees applied by the user.
+        border_trimmed: True if dark tabletop borders were trimmed around the receipt.
+        resized: True if the photo exceeded MAX_INPUT_LONG_EDGE_PX and was downscaled.
+    """
+
+    original_size: tuple[int, int]
+    processed_size: tuple[int, int]
+    exif_transposed: bool
+    manual_rotation_deg: int
+    border_trimmed: bool
+    resized: bool
 
 
 def encode_image_data_url(img: Image.Image, fmt: str = "PNG") -> str:
@@ -117,11 +141,62 @@ def trim_receipt_foreground(img: Image.Image) -> Image.Image:
     return rgb.crop((left, top, right, bottom))
 
 
+def prepare_receipt_image(
+    img: Image.Image,
+    rotate_clockwise_deg: int = 0,
+    max_long_edge: int = MAX_INPUT_LONG_EDGE_PX,
+) -> tuple[Image.Image, PreprocessSummary]:
+    """Normalize a raw smartphone receipt photo: EXIF upright, rotate, trim desk, resize.
+
+    Args:
+        img: Raw PIL image opened directly from upload or disk.
+        rotate_clockwise_deg: Optional user rotation in degrees (0, 90, 180, 270).
+        max_long_edge: Maximum allowed pixel length of the longer edge.
+
+    Returns:
+        Tuple of (normalized RGB PIL image, PreprocessSummary diagnostic record).
+    """
+    orig_size = img.size
+    exif = img.getexif()
+    orientation_tag = exif.get(274, 1) if exif else 1
+    exif_transposed = orientation_tag != 1
+
+    # Apply EXIF orientation so portrait smartphone photos are never fed sideways
+    oriented = ImageOps.exif_transpose(img).convert("RGB")
+
+    normalized_deg = rotate_clockwise_deg % 360
+    if normalized_deg:
+        oriented = oriented.rotate(-normalized_deg, expand=True)
+
+    trimmed = trim_receipt_foreground(oriented)
+    border_trimmed = trimmed.size != oriented.size
+
+    # Cap resolution so 12MP-48MP smartphone captures stay fast while keeping digits sharp
+    resized = False
+    long_edge = max(trimmed.size)
+    output_img = trimmed
+    if long_edge > max_long_edge:
+        scale = max_long_edge / long_edge
+        new_size = (max(1, int(trimmed.width * scale)), max(1, int(trimmed.height * scale)))
+        output_img = trimmed.resize(new_size, Image.Resampling.LANCZOS)
+        resized = True
+
+    summary = PreprocessSummary(
+        original_size=orig_size,
+        processed_size=output_img.size,
+        exif_transposed=exif_transposed,
+        manual_rotation_deg=normalized_deg,
+        border_trimmed=border_trimmed,
+        resized=resized,
+    )
+    return output_img, summary
+
+
 def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
     """Auto-trim dark borders, crop the right price strip, upscale, and sharpen strokes.
 
     Args:
-        img: Original full receipt PIL image.
+        img: Original or normalized full receipt PIL image.
 
     Returns:
         Contrast-enhanced RGB image focused on the right-aligned price column.
@@ -162,11 +237,11 @@ def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
 def enhance_full_receipt_shadow_free(img: Image.Image) -> Image.Image:
     """Normalize uneven illumination and sharpen a full receipt for fallback Pass-2 re-reads.
 
-    Estimates slow background lighting via a wide Gaussian blur and divides out shadows
+    Estimates slow background lighting via a wide Gaussian blur and subtracts shadows
     before upscaling and applying unsharp masking.
 
     Args:
-        img: Original receipt PIL image.
+        img: Original or normalized receipt PIL image.
 
     Returns:
         Shadow-normalized, sharpened RGB image of the full trimmed receipt.

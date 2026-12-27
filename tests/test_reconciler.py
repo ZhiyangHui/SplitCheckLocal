@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from backend.schemas import ParsedReceipt, ReceiptItem
-from backend.vision_client import _reconcile_multiview_prices
+from backend.vision_client import _reconcile_multiview_prices, normalize_currency_code
 
 
 def _make_blurry_pass1_receipt() -> ParsedReceipt:
@@ -68,3 +68,14 @@ def test_reconciler_returns_none_when_no_combination_matches() -> None:
 
     assert reconciled is None
     assert step.action == "no_exact_match_found"
+
+
+def test_normalize_currency_code_handles_common_symbols() -> None:
+    """Currency symbols and regional prefixes must normalize to 3-letter ISO codes."""
+    assert normalize_currency_code("HK$") == "HKD"
+    assert normalize_currency_code("US$") == "USD"
+    assert normalize_currency_code("RMB") == "CNY"
+    assert normalize_currency_code("\u00a5") == "CNY"
+    assert normalize_currency_code("\u20ac") == "EUR"
+    assert normalize_currency_code("\u00a3") == "GBP"
+    assert normalize_currency_code("$") == "USD"

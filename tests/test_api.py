@@ -85,9 +85,15 @@ def test_settle_endpoint_returns_minimal_transfer() -> None:
 
 
 def test_analyze_rejects_empty_and_corrupt_upload() -> None:
-    """POST /api/analyze must return HTTP 400 for empty or non-image uploads."""
+    """POST /api/analyze must return HTTP 400 for empty, invalid-rotation, or corrupt uploads."""
     empty = client.post("/api/analyze", files={"file": ("empty.png", b"", "image/png")})
     assert empty.status_code == 400
 
     bad = client.post("/api/analyze", files={"file": ("bad.png", b"not-an-image", "image/png")})
     assert bad.status_code == 400
+
+    bad_rot = client.post(
+        "/api/analyze?rotate=45",
+        files={"file": ("bad.png", b"not-an-image", "image/png")},
+    )
+    assert bad_rot.status_code == 400

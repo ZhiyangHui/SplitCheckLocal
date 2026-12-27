@@ -8,6 +8,7 @@ from backend.image_ops import (
     crop_and_enhance_price_column,
     encode_image_data_url,
     enhance_full_receipt_shadow_free,
+    prepare_receipt_image,
     trim_receipt_foreground,
 )
 
@@ -55,3 +56,27 @@ def test_encode_image_data_url_formats_png_prefix() -> None:
     tiny = Image.new("RGB", (16, 16), (255, 255, 255))
     uri = encode_image_data_url(tiny, fmt="PNG")
     assert uri.startswith("data:image/png;base64,")
+
+
+def test_prepare_receipt_image_applies_exif_transpose_and_resizes() -> None:
+    """Oversized smartphone image with EXIF Orientation=6 must rotate upright and downscale."""
+    raw = Image.new("RGB", (3200, 1800), (245, 245, 240))
+    exif = raw.getexif()
+    exif[274] = 6  # Standard iPhone portrait-shot EXIF tag (rotate 270 CCW / 90 CW)
+    raw.info["exif"] = exif.tobytes()
+
+    prepared, summary = prepare_receipt_image(raw, max_long_edge=1600)
+
+    assert summary.exif_transposed is True
+    assert summary.resized is True
+    assert prepared.height > prepared.width  # Rotated from landscape storage to upright portrait
+    assert max(prepared.size) == 1600
+
+
+def test_prepare_receipt_image_manual_rotation() -> None:
+    """Manual 90-degree clockwise rotation must swap image width and height."""
+    raw = Image.new("RGB", (400, 800), (250, 250, 248))
+    prepared, summary = prepare_receipt_image(raw, rotate_clockwise_deg=90)
+
+    assert summary.manual_rotation_deg == 90
+    assert prepared.size == (800, 400)

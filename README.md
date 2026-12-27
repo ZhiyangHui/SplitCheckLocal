@@ -10,17 +10,19 @@ Splitting group restaurant or grocery receipts is an everyday headache, especial
 
 **SplitCheckLocal** runs **100% offline** on a consumer laptop using **QVAC VisionPsy2-850M** and wraps it in a **Multi-View Visual Re-Read + Deterministic Math-Invariant Verification** loop:
 
-1. **Pass 1 - Local Full-Receipt Extraction (`VisionPsy2-850M`)**: Reads merchant, currency, line items (`qty`, `unit_price`, `line_total`), subtotal, tax, service charge, tip, discount, and visual confidence into structured JSON.
-2. **Deterministic Math-Invariant Audit (`backend/math_audit.py`)**: Pure Python verification checks:
+1. **Smartphone Photo Normalization (`backend/image_ops.py`)**: Automatically applies EXIF portrait orientation (`exif_transpose`), trims dark tabletop margins, caps oversized 12MP-48MP captures at 1600 px for fast local inference, and supports 1-click 90-degree rotation re-scans in the UI.
+2. **Pass 1 - Local Full-Receipt Extraction (`VisionPsy2-850M`)**: Reads merchant, normalized currency (`HK$`/`USD`/`CNY`/etc.), line items (`qty`, `unit_price`, `line_total`), subtotal, tax, service charge, tip, discount, and visual confidence into structured JSON.
+3. **Deterministic Math-Invariant Audit & OCR Fix Hints (`backend/math_audit.py`)**: Pure Python verification checks:
    - `qty * unit_price == line_total`
    - `sum(line_totals) == subtotal`
    - `subtotal + tax + service_charge + tip - discount == total`
-3. **Pass 2A / 2B - Adaptive Foreground Auto-Trim, 3x Zoomed Price Strip & Shadow-Free Fallback (`backend/image_ops.py` + `backend/vision_client.py`)**:
-   - Auto-trims dark smartphone tabletop borders before cropping the right-aligned price strip 3x with autocontrast and sharpening, then asks **local VisionPsy2-850M** to re-read the column.
+   - Generates targeted single-digit OCR-confusion hints (e.g., `0 -> 8`) whenever a math gap occurs.
+4. **Pass 2A / 2B - 3x Zoomed Price Strip & Shadow-Free Fallback (`backend/vision_client.py`)**:
+   - Auto-crops the right-aligned price strip 3x with autocontrast and sharpening, then asks **local VisionPsy2-850M** to re-read the column.
    - Our deterministic cross-pass reconciler searches **only** disputed items between Pass 1 and Pass 2 for a **unique** combination of actually observed VisionPsy2 values satisfying every math invariant (zero invented digits).
-   - If math still fails (e.g., an opaque ink blot truly hides a digit, as in Sample 04), Pass 2B runs a shadow-normalized full-receipt fallback; if still unresolved, the UI refuses to guess, highlights the exact discrepancy, and lets the user fix it inline with 1-click re-audit.
-4. **Penny-Exact Group Splitter, Multi-Receipt Settlement & Offline Export (`backend/splitter.py`, `backend/settlement.py`, `frontend/export.js`)**:
-   - Assign items to diners, split tax/service/tip/discount proportionally or equally with penny-exact reconciliation, export a **HiDPI PNG split card** (native HTML5 Canvas) or **CSV**, and combine multiple outing receipts into a currency-isolated **"Who Pays Whom"** minimal transfer plan.
+   - If math still fails, Pass 2B runs a shadow-normalized full-receipt fallback; if still unresolved, the UI refuses to guess, displays discrepancy hints, and lets the user edit/add/delete rows inline with 1-click re-audit.
+5. **Penny-Exact Group Splitter, Multi-Receipt Settlement & Offline Export (`backend/splitter.py`, `backend/settlement.py`, `frontend/export.js`)**:
+   - Assign items to diners, split extras proportionally or equally with penny-exact reconciliation, persist the multi-receipt trip ledger in browser `localStorage`, export a **HiDPI PNG split card** or **CSV**, and compute a currency-isolated **"Who Pays Whom"** minimal transfer plan.
 
 ---
 

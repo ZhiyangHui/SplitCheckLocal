@@ -66,6 +66,13 @@
 
         <img id="receiptImg" class="receipt-preview" alt="Uploaded receipt" />
 
+        <div id="preprocessBar" class="preprocess-bar" style="display: none;">
+          <span id="preprocessText" class="preprocess-text"></span>
+          <button id="rotateRescanBtn" class="btn btn-sm" type="button" style="display: none;">
+            Rotate 90&deg; &amp; Re-Scan
+          </button>
+        </div>
+
         <div id="pass2Box" class="pass2-box" style="display: none;">
           <h4>Auto-Triggered Pass 2: 3x Zoomed &amp; Sharpened Price Strip</h4>
           <div class="pass2-grid">
@@ -87,7 +94,10 @@
         <div class="card">
           <div class="card-title">
             <span>3. Deterministic Math Audit &amp; Line-Item Verification</span>
-            <button id="reauditBtn" class="btn" type="button">Re-Audit Math</button>
+            <div class="split-controls">
+              <button id="addItemBtn" class="btn btn-sm" type="button">+ Add Item</button>
+              <button id="reauditBtn" class="btn btn-sm" type="button">Re-Audit Math</button>
+            </div>
           </div>
 
           <div id="auditBanner" class="banner pass"></div>
@@ -107,6 +117,7 @@
                   <th style="width: 65px;">Qty</th>
                   <th style="width: 95px;">Line Price</th>
                   <th>Assigned Diners (click to toggle)</th>
+                  <th style="width: 34px;"></th>
                 </tr>
               </thead>
               <tbody id="itemsTbody"></tbody>

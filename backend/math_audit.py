@@ -9,6 +9,66 @@ from __future__ import annotations
 from backend.config import PRICE_ROUNDING_TOLERANCE, ROUNDING_HALF_UP_BIAS
 from backend.schemas import AuditIssue, MathAuditReport, ParsedReceipt, ReceiptItem
 
+# Visually confusable digit pairs commonly observed on blurred thermal receipts
+OCR_CONFUSABLE_DIGITS: dict[str, tuple[str, ...]] = {
+    "0": ("8", "6", "9"),
+    "8": ("0", "3", "6", "9"),
+    "3": ("8", "5", "2"),
+    "5": ("6", "8", "3"),
+    "6": ("5", "8", "0"),
+    "1": ("7", "4"),
+    "7": ("1", "2"),
+    "4": ("9", "1"),
+    "9": ("4", "8", "0"),
+    "2": ("7", "3"),
+}
+MAX_DISCREPANCY_HINTS = 4
+
+
+def suggest_discrepancy_hints(
+    items: list[ReceiptItem],
+    delta: float,
+) -> list[str]:
+    """Identify single-digit OCR confusions on line items that exactly explain a math gap.
+
+    Args:
+        items: Extracted receipt line items.
+        delta: Observed sum minus reported target (negative means items sum is too low).
+
+    Returns:
+        Up to MAX_DISCREPANCY_HINTS human-readable suggestions pointing to suspect rows.
+    """
+    if abs(delta) <= PRICE_ROUNDING_TOLERANCE:
+        return []
+
+    needed_change = round_currency(-delta)
+    hints: list[str] = []
+
+    for item in items:
+        target_price = round_currency(item.line_total + needed_change)
+        if target_price <= 0:
+            continue
+
+        orig_str = f"{item.line_total:.2f}"
+        cand_str = f"{target_price:.2f}"
+        if len(orig_str) != len(cand_str):
+            continue
+
+        diffs = [(a, b) for a, b in zip(orig_str, cand_str) if a != b]
+        if len(diffs) != 1:
+            continue
+
+        old_ch, new_ch = diffs[0]
+        if new_ch in OCR_CONFUSABLE_DIGITS.get(old_ch, ()):
+            hints.append(
+                f"Check '{item.name}': single-digit {old_ch}->{new_ch} confusion "
+                f"({orig_str} -> {cand_str}) would exactly resolve the {delta:+.2f} gap."
+            )
+            if len(hints) >= MAX_DISCREPANCY_HINTS:
+                break
+
+    return hints
+
 
 def round_currency(value: float) -> float:
     """Round a monetary value to two decimal places with positive tie-breaking bias.
@@ -184,6 +244,10 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
     reported_sub = round_currency(receipt.subtotal) if receipt.subtotal is not None else None
     reported_tot = round_currency(receipt.total) if receipt.total is not None else None
 
+    # Use subtotal discrepancy first (or grand-total gap when subtotal is missing)
+    active_delta = subtotal_delta if abs(subtotal_delta) > PRICE_ROUNDING_TOLERANCE else total_delta
+    hints = suggest_discrepancy_hints(receipt.items, active_delta) if has_hard_error else []
+
     return MathAuditReport(
         passed=not has_hard_error,
         computed_items_sum=items_sum,
@@ -193,5 +257,6 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
         subtotal_delta=subtotal_delta,
         total_delta=total_delta,
         low_confidence_item_ids=low_conf_ids,
+        discrepancy_hints=hints,
         issues=issues,
     )

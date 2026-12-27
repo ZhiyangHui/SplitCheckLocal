@@ -17,7 +17,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +29,7 @@ from backend.config import (
     APP_VERSION,
     FRONTEND_DIR,
     SAMPLES_DIR,
+    VALID_ROTATION_DEGREES,
     AppSettings,
     load_settings,
 )
@@ -155,31 +156,41 @@ async def list_samples() -> list[SampleReceiptMeta]:
 @app.post("/api/analyze", response_model=AnalyzeReceiptResponse)
 async def analyze_uploaded_receipt(
     file: UploadFile = File(...),
+    rotate: int = Query(default=0, description="Extra clockwise rotation degrees (0, 90, 180, 270)"),
     settings: AppSettings = Depends(get_settings),
 ) -> AnalyzeReceiptResponse:
     """Analyze a user-uploaded receipt image through local VisionPsy2 and math audit.
 
     Args:
         file: Uploaded multipart image file (PNG, JPEG, or WebP).
+        rotate: Optional clockwise rotation in degrees if EXIF orientation was stripped.
         settings: Injected application settings.
 
     Returns:
         AnalyzeReceiptResponse containing raw and reconciled receipt data.
 
     Raises:
-        HTTPException: 400 for empty/corrupt images, 503 if local llama-server fails.
+        HTTPException: 400 for invalid rotation or corrupt image, 503 if llama-server fails.
     """
+    if rotate not in VALID_ROTATION_DEGREES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid rotate={rotate}; must be one of {VALID_ROTATION_DEGREES}.",
+        )
+
     raw_bytes = await file.read()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Uploaded receipt file is empty.")
 
     try:
-        img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        # Preserve raw EXIF tags until prepare_receipt_image() applies exif_transpose
+        img = Image.open(io.BytesIO(raw_bytes))
+        img.load()
     except (UnidentifiedImageError, OSError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
 
     try:
-        return await analyze_receipt_image(img, settings)
+        return await analyze_receipt_image(img, settings, rotate_clockwise_deg=rotate)
     except httpx.HTTPError as exc:
         logger.error("Local VisionPsy2 inference error on upload '%s': %s", file.filename, exc)
         raise HTTPException(

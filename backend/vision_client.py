@@ -34,6 +34,7 @@ from backend.image_ops import (
     crop_and_enhance_price_column,
     encode_image_data_url,
     enhance_full_receipt_shadow_free,
+    prepare_receipt_image,
 )
 from backend.math_audit import audit_receipt, round_currency
 from backend.schemas import (
@@ -41,6 +42,7 @@ from backend.schemas import (
     CorrectionStep,
     ParsedReceipt,
     PassTrace,
+    PreprocessInfo,
     ReceiptItem,
     VisionServerHealth,
 )
@@ -77,6 +79,8 @@ Required JSON schema:
 
 Strict rules:
 - Extract every line item shown on the receipt. Do NOT include subtotal, tax, service charge, tip, discount, or grand total inside "items".
+- Normalize currency symbols into 3-letter ISO codes (e.g., HK$ -> HKD, US$ -> USD, RMB -> CNY, EUR, GBP, JPY, MOP).
+- For bilingual or international receipts, keep the dish name concise and faithful, and map service fees or tea/table charges cleanly.
 - "discount" must be a positive number (e.g., 20.00 if the receipt shows -20.00).
 - If a line has "2x Item @ 5.50 ... 11.00", set quantity=2, unit_price=5.50, line_total=11.00.
 - If a price digit is blurry, faded, or stained, set confidence="low" on that item and explain in visual_note. Never invent hidden items."""
@@ -88,6 +92,49 @@ Return ONLY a JSON array of numbers in exact top-to-bottom order (do not include
 
 VALID_CONFIDENCE_LEVELS = {"high", "medium", "low"}
 VALID_IMAGE_QUALITIES = {"clear", "moderate", "blurry_or_damaged"}
+
+# Common printed currency labels mapped to standard 3-letter ISO codes
+CURRENCY_ALIASES: dict[str, str] = {
+    "$": "USD",
+    "US$": "USD",
+    "USD$": "USD",
+    "HK$": "HKD",
+    "HKD$": "HKD",
+    "MOP$": "MOP",
+    "NT$": "TWD",
+    "RMB": "CNY",
+    "CNY": "CNY",
+    "YEN": "JPY",
+    "EUR": "EUR",
+    "GBP": "GBP",
+    "SGD$": "SGD",
+    "S$": "SGD",
+    "A$": "AUD",
+    "C$": "CAD",
+}
+
+
+def normalize_currency_code(raw_currency: Any) -> str:
+    """Normalize printed currency symbols or aliases into an uppercase 3-letter code.
+
+    Args:
+        raw_currency: Raw currency field emitted by VisionPsy2-850M.
+
+    Returns:
+        Standardized uppercase currency string (defaults to "USD" if blank).
+    """
+    token = str(raw_currency or "USD").strip().upper().replace(" ", "")
+    if not token:
+        return "USD"
+    if token in CURRENCY_ALIASES:
+        return CURRENCY_ALIASES[token]
+    if token == "\u00a5" or token == "\uffe5":
+        return "CNY"
+    if token == "\u20ac":
+        return "EUR"
+    if token == "\u00a3":
+        return "GBP"
+    return token[:6]
 
 
 def _extract_json_block(raw_text: str) -> Any:
@@ -203,7 +250,7 @@ def _parse_receipt_payload(data: dict[str, Any]) -> ParsedReceipt:
 
     return ParsedReceipt(
         merchant=str(data.get("merchant") or "Unknown Merchant").strip(),
-        currency=str(data.get("currency") or "USD").strip().upper(),
+        currency=normalize_currency_code(data.get("currency")),
         date=str(data.get("date")).strip() if data.get("date") else None,
         items=items,
         subtotal=_to_float(data.get("subtotal"), None),
@@ -409,12 +456,14 @@ def _reconcile_multiview_prices(
 async def analyze_receipt_image(
     img: Image.Image,
     settings: AppSettings | None = None,
+    rotate_clockwise_deg: int = 0,
 ) -> AnalyzeReceiptResponse:
-    """Execute Pass-1 extraction, math auditing, and optional Pass-2 zoomed reconciliation.
+    """Normalize photo, run Pass-1 extraction, math audit, and optional Pass-2 reconciliation.
 
     Args:
-        img: Receipt PIL image to analyze locally.
+        img: Raw receipt PIL image to analyze locally.
         settings: Optional injected AppSettings; loaded from environment if omitted.
+        rotate_clockwise_deg: Optional clockwise rotation degrees (0, 90, 180, 270).
 
     Returns:
         AnalyzeReceiptResponse containing raw outputs, corrections, traces, and audit reports.
@@ -425,7 +474,28 @@ async def analyze_receipt_image(
     corrections: list[CorrectionStep] = []
     pass2_crop_url: str | None = None
 
-    raw_text_1, lat_1 = await _call_visionpsy(img, PASS1_PROMPT, active_settings, PASS1_MAX_TOKENS)
+    # Normalize smartphone EXIF rotation, desk margins, and oversized resolutions first
+    prepared_img, prep_summary = prepare_receipt_image(
+        img,
+        rotate_clockwise_deg=rotate_clockwise_deg,
+    )
+    preprocess_info = PreprocessInfo(
+        original_width=prep_summary.original_size[0],
+        original_height=prep_summary.original_size[1],
+        processed_width=prep_summary.processed_size[0],
+        processed_height=prep_summary.processed_size[1],
+        exif_transposed=prep_summary.exif_transposed,
+        manual_rotation_deg=prep_summary.manual_rotation_deg,
+        border_trimmed=prep_summary.border_trimmed,
+        resized=prep_summary.resized,
+    )
+
+    raw_text_1, lat_1 = await _call_visionpsy(
+        prepared_img,
+        PASS1_PROMPT,
+        active_settings,
+        PASS1_MAX_TOKENS,
+    )
     traces.append(
         PassTrace(
             pass_name="Pass 1 - Full Receipt Extraction",
@@ -460,7 +530,7 @@ async def analyze_receipt_image(
     )
 
     if should_trigger_pass2 and raw_receipt.items:
-        strip_img = crop_and_enhance_price_column(img)
+        strip_img = crop_and_enhance_price_column(prepared_img)
         pass2_crop_url = encode_image_data_url(strip_img, fmt="PNG")
         raw_text_2, lat_2 = await _call_visionpsy(
             strip_img,
@@ -504,7 +574,7 @@ async def analyze_receipt_image(
 
         # Pass 2B fallback: if math still fails, try a shadow-normalized full receipt re-read
         if not final_audit.passed:
-            shadow_free = enhance_full_receipt_shadow_free(img)
+            shadow_free = enhance_full_receipt_shadow_free(prepared_img)
             raw_text_2b, lat_2b = await _call_visionpsy(
                 shadow_free,
                 PASS1_PROMPT,
@@ -583,6 +653,7 @@ async def analyze_receipt_image(
         needs_human_review=needs_human_review,
         traces=traces,
         pass2_crop_data_url=pass2_crop_url,
+        preprocess=preprocess_info,
         total_latency_ms=total_ms,
     )
 

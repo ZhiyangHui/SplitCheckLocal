@@ -49,15 +49,16 @@ export async function analyzeSample(sampleId) {
 }
 
 /**
- * Upload and analyze a local receipt image file.
+ * Upload and analyze a local receipt image file with optional clockwise rotation.
  * @param {File} file User-selected image File object.
+ * @param {number} [rotate=0] Extra clockwise rotation in degrees (0, 90, 180, 270).
  * @returns {Promise<Object>} Payload matching FastAPI AnalyzeReceiptResponse.
  */
-export async function analyzeUploadedFile(file) {
+export async function analyzeUploadedFile(file, rotate = 0) {
   const form = new FormData();
   form.append("file", file);
 
-  const response = await fetch("/api/analyze", {
+  const response = await fetch(`/api/analyze?rotate=${encodeURIComponent(rotate)}`, {
     method: "POST",
     body: form,
   });

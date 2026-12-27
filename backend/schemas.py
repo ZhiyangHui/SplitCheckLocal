@@ -75,6 +75,7 @@ class MathAuditReport(BaseModel):
     subtotal_delta: float = 0.0
     total_delta: float = 0.0
     low_confidence_item_ids: list[str] = Field(default_factory=list)
+    discrepancy_hints: list[str] = Field(default_factory=list)
     issues: list[AuditIssue] = Field(default_factory=list)
 
 
@@ -97,6 +98,19 @@ class PassTrace(BaseModel):
     image_variant: str
 
 
+class PreprocessInfo(BaseModel):
+    """Diagnostics showing smartphone EXIF orientation, border trimming, and resizing."""
+
+    original_width: int
+    original_height: int
+    processed_width: int
+    processed_height: int
+    exif_transposed: bool = False
+    manual_rotation_deg: int = 0
+    border_trimmed: bool = False
+    resized: bool = False
+
+
 class AnalyzeReceiptResponse(BaseModel):
     """Full pipeline payload pairing raw Pass-1 outputs against reconciled final results."""
 
@@ -110,6 +124,7 @@ class AnalyzeReceiptResponse(BaseModel):
     needs_human_review: bool
     traces: list[PassTrace] = Field(default_factory=list)
     pass2_crop_data_url: Optional[str] = None
+    preprocess: Optional[PreprocessInfo] = None
     total_latency_ms: float
 
 
