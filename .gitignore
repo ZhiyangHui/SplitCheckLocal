@@ -1,0 +1,21 @@
+# Model weights & caches (do not commit large binaries)
+models/
+*.gguf
+*.safetensors
+
+# Python environments
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
+
+# Runtime logs & temp uploads
+logs/
+*.log
+tmp/

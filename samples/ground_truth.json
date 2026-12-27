@@ -1,0 +1,137 @@
+[
+  {
+    "id": "sample_01",
+    "title": "Clean Bistro Receipt (USD)",
+    "difficulty": "standard",
+    "filename": "01_clean_bistro.png",
+    "description": "Clean printed restaurant bill with 4 items, sales tax, and included tip.",
+    "expected": {
+      "merchant": "HARBOR STREET BISTRO",
+      "currency": "USD",
+      "items": [
+        {
+          "name": "Truffle Mushroom Pasta",
+          "quantity": 1,
+          "unit_price": 24.5,
+          "line_total": 24.5
+        },
+        {
+          "name": "Grilled Atlantic Salmon",
+          "quantity": 1,
+          "unit_price": 31.0,
+          "line_total": 31.0
+        },
+        {
+          "name": "Craft Citrus Soda",
+          "quantity": 2,
+          "unit_price": 5.5,
+          "line_total": 11.0
+        },
+        {
+          "name": "Tiramisu Share Plate",
+          "quantity": 1,
+          "unit_price": 15.5,
+          "line_total": 15.5
+        }
+      ],
+      "subtotal": 82.0,
+      "tax": 7.38,
+      "service_charge": 0.0,
+      "tip": 14.0,
+      "discount": 0.0,
+      "total": 103.38
+    }
+  },
+  {
+    "id": "sample_02",
+    "title": "Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD)",
+    "difficulty": "moderate",
+    "filename": "02_dimsum_discount.png",
+    "description": "Multi-quantity line items with 10% service charge and negative member discount.",
+    "expected": {
+      "merchant": "VICTORIA HARBOUR DIM SUM",
+      "currency": "HKD",
+      "items": [
+        {
+          "name": "Shrimp Har Gow",
+          "quantity": 2,
+          "unit_price": 42.0,
+          "line_total": 84.0
+        },
+        {
+          "name": "Pork Siu Mai",
+          "quantity": 3,
+          "unit_price": 36.0,
+          "line_total": 108.0
+        },
+        {
+          "name": "Crispy Roast Pork",
+          "quantity": 1,
+          "unit_price": 78.0,
+          "line_total": 78.0
+        },
+        {
+          "name": "Pu-erh Tea Charge",
+          "quantity": 2,
+          "unit_price": 17.0,
+          "line_total": 34.0
+        }
+      ],
+      "subtotal": 304.0,
+      "tax": 0.0,
+      "service_charge": 30.4,
+      "tip": 0.0,
+      "discount": 20.0,
+      "total": 314.4
+    }
+  },
+  {
+    "id": "sample_03",
+    "title": "Blurry, Tilted & Coffee-Stained Thermal Receipt (USD)",
+    "difficulty": "tricky",
+    "filename": "03_blurry_stained.png",
+    "description": "Faded thermal ink, coffee ring smudge over prices, crease shadow, slight tilt, and camera blur.",
+    "expected": {
+      "merchant": "NIGHT OWL RAMEN HOUSE",
+      "currency": "USD",
+      "items": [
+        {
+          "name": "Spicy Tonkotsu Ramen",
+          "quantity": 1,
+          "unit_price": 18.8,
+          "line_total": 18.8
+        },
+        {
+          "name": "Black Garlic Shoyu Ramen",
+          "quantity": 1,
+          "unit_price": 17.5,
+          "line_total": 17.5
+        },
+        {
+          "name": "Pan-Fried Gyoza",
+          "quantity": 2,
+          "unit_price": 8.6,
+          "line_total": 17.2
+        },
+        {
+          "name": "Matcha Highball",
+          "quantity": 2,
+          "unit_price": 9.5,
+          "line_total": 19.0
+        },
+        {
+          "name": "Soft-Boiled Egg Extra",
+          "quantity": 1,
+          "unit_price": 3.5,
+          "line_total": 3.5
+        }
+      ],
+      "subtotal": 76.0,
+      "tax": 6.46,
+      "service_charge": 0.0,
+      "tip": 12.0,
+      "discount": 0.0,
+      "total": 94.46
+    }
+  }
+]
