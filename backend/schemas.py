@@ -99,7 +99,7 @@ class PassTrace(BaseModel):
 
 
 class PreprocessInfo(BaseModel):
-    """Diagnostics showing smartphone EXIF orientation, border trimming, and resizing."""
+    """Diagnostics showing smartphone EXIF orientation, deskew, border trimming, and resizing."""
 
     original_width: int
     original_height: int
@@ -107,6 +107,7 @@ class PreprocessInfo(BaseModel):
     processed_height: int
     exif_transposed: bool = False
     manual_rotation_deg: int = 0
+    deskew_angle_deg: float = 0.0
     border_trimmed: bool = False
     resized: bool = False
 

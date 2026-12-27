@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from PIL import Image, ImageDraw
 
+from backend.config import SAMPLES_DIR
 from backend.image_ops import (
     crop_and_enhance_price_column,
+    deskew_receipt,
     encode_image_data_url,
     enhance_full_receipt_shadow_free,
+    estimate_skew_angle,
     prepare_receipt_image,
     trim_receipt_foreground,
 )
@@ -96,3 +99,31 @@ def test_crop_price_column_handles_bright_tabletop_margin() -> None:
     assert strip.mode == "RGB"
     assert strip.width > 120
     assert strip.height > 300
+
+
+def test_deskew_receipt_straightens_tilted_text_and_keeps_upright_untouched() -> None:
+    """Auto-deskew should correct a 9-degree tilt within 1.5 deg and leave 0-deg text unchanged."""
+    upright = Image.new("RGB", (600, 900), (248, 246, 240))
+    draw = ImageDraw.Draw(upright)
+    for row in range(14):
+        y = 110 + row * 48
+        draw.rectangle([70, y, 360, y + 12], fill=(28, 28, 32))
+        draw.rectangle([450, y, 530, y + 12], fill=(28, 28, 32))
+
+    # Upright image should not be rotated unnecessarily
+    assert estimate_skew_angle(upright) == 0.0
+
+    # Rotate receipt +9 degrees CCW -> deskew must detect ~ -9.0 deg correction
+    tilted = upright.rotate(9.0, expand=True, fillcolor=(120, 90, 60))
+    straightened, applied_angle = deskew_receipt(tilted)
+    assert -10.5 <= applied_angle <= -7.5
+    assert straightened.mode == "RGB"
+
+
+def test_deskew_does_not_misfire_on_real_crumpled_upright_receipt() -> None:
+    """Heavily crumpled upright receipt must not be falsely rotated by diagonal paper creases."""
+    sample_06 = SAMPLES_DIR / "06_real_crumpled_cord.jpg"
+    if sample_06.exists():
+        img = Image.open(sample_06)
+        _, summary = prepare_receipt_image(img)
+        assert abs(summary.deskew_angle_deg) <= 3.0

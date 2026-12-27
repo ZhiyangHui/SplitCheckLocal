@@ -8,7 +8,7 @@ auditor, and penny-exact group bill splitter.
 - `__init__.py` — Package marker for `backend`.
 - `config.py` — Named constants, repository paths, and frozen runtime settings.
 - `schemas.py` — Pydantic request/response models and field conventions.
-- `image_ops.py` — Pure-Pillow receipt EXIF auto-orientation, foreground trimming, price-column crop, and shadow removal.
+- `image_ops.py` — Pure-Pillow EXIF auto-orientation, projection-variance auto-deskew, foreground/ink framing, price-column crop, and shadow removal.
 - `privacy.py` — Local PII/card-digit pattern detector and receipt payment-footer redactor.
 - `math_audit.py` — Deterministic receipt math, visual-confidence verifier, and OCR fix hints.
 - `reconciler.py` — Pure-Python JSON/number sanitization, currency normalization, and multi-view math reconciliation.

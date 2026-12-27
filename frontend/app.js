@@ -435,6 +435,10 @@ function renderPreprocessBar(data) {
     if (prep.exif_transposed) {
       tags.push(tr("exifUpright"));
     }
+    if (prep.deskew_angle_deg) {
+      const sign = prep.deskew_angle_deg > 0 ? "+" : "";
+      tags.push(tr("deskewedDeg", { deg: `${sign}${Number(prep.deskew_angle_deg).toFixed(1)}` }));
+    }
     if (prep.manual_rotation_deg) {
       tags.push(tr("rotatedDeg", { deg: prep.manual_rotation_deg }));
     }
@@ -674,6 +678,8 @@ function buildItemRow(item, lowConfSet) {
   const nameInput = document.createElement("input");
   nameInput.type = "text";
   nameInput.className = "item-name-input";
+  nameInput.dataset.itemId = item.id;
+  nameInput.dataset.field = "name";
   nameInput.value = item.name;
   nameInput.onchange = () => {
     item.name = nameInput.value.trim() || tr("manualItemName");
@@ -698,6 +704,8 @@ function buildItemRow(item, lowConfSet) {
   qtyInput.type = "number";
   qtyInput.step = "1";
   qtyInput.style.width = "56px";
+  qtyInput.dataset.itemId = item.id;
+  qtyInput.dataset.field = "qty";
   qtyInput.value = item.quantity;
   qtyInput.onchange = () => {
     item.quantity = parseFloat(qtyInput.value) || 1;
@@ -710,6 +718,8 @@ function buildItemRow(item, lowConfSet) {
   const priceInput = document.createElement("input");
   priceInput.type = "number";
   priceInput.step = "0.01";
+  priceInput.dataset.itemId = item.id;
+  priceInput.dataset.field = "price";
   priceInput.value = Number(item.line_total).toFixed(2);
   priceInput.onchange = () => {
     item.line_total = parseFloat(priceInput.value) || 0;
@@ -742,9 +752,13 @@ function buildItemRow(item, lowConfSet) {
 }
 
 /**
- * Render editable receipt line items and synchronize footer totals inputs.
+ * Render editable receipt line items and preserve keyboard focus across re-renders.
  */
 function renderItemsTable() {
+  const activeEl = document.activeElement;
+  const focusItemId = activeEl?.dataset?.itemId || null;
+  const focusField = activeEl?.dataset?.field || null;
+
   const tbody = byId("itemsTbody");
   tbody.innerHTML = "";
   const lowConfSet = new Set(state.audit?.low_confidence_item_ids || []);
@@ -752,6 +766,14 @@ function renderItemsTable() {
   state.receipt.items.forEach((item) => {
     tbody.appendChild(buildItemRow(item, lowConfSet));
   });
+
+  if (focusItemId && focusField) {
+    const selector = `input[data-item-id="${focusItemId}"][data-field="${focusField}"]`;
+    const nextTarget = tbody.querySelector(selector);
+    if (nextTarget) {
+      nextTarget.focus();
+    }
+  }
 
   byId("fSubtotal").value =
     state.receipt.subtotal != null ? Number(state.receipt.subtotal).toFixed(2) : "";
@@ -790,6 +812,7 @@ function buildAssignmentPills(item) {
     const pill = document.createElement("span");
     pill.className = "d-pill" + (assigned.has(diner) ? " on" : "");
     pill.textContent = diner;
+    pill.title = tr("dinerSoloTitle");
     pill.onclick = () => {
       if (assigned.has(diner)) {
         if (assigned.size > 1) {
@@ -798,6 +821,12 @@ function buildAssignmentPills(item) {
       } else {
         assigned.add(diner);
       }
+      renderItemsTable();
+      refreshSplitCards();
+    };
+    pill.ondblclick = (event) => {
+      event.preventDefault();
+      state.assignments[item.id] = new Set([diner]);
       renderItemsTable();
       refreshSplitCards();
     };
@@ -969,6 +998,32 @@ async function addCurrentReceiptToTrip() {
 }
 
 /**
+ * Reload a previously saved TripReceiptEntry back into Sections 3 and 4 for review/edits.
+ * @param {Object} entry Saved TripReceiptEntry snapshot from state.tripReceipts.
+ * @returns {Promise<void>}
+ */
+async function loadTripEntryIntoWorkspace(entry) {
+  state.analysis = null;
+  state.receipt = structuredClone(entry.receipt);
+  state.diners = [...entry.diners];
+  state.assignments = {};
+  (entry.assignments || []).forEach((itemAssign) => {
+    state.assignments[itemAssign.item_id] = new Set(itemAssign.diners);
+  });
+  byId("pass2Box").style.display = "none";
+  byId("extraMode").value = entry.extra_split_mode || "proportional";
+  byId("emptyState").style.display = "none";
+  byId("loadingState").style.display = "none";
+  byId("workspace").style.display = "grid";
+
+  // Populate diners and totals inputs BEFORE calling handleReauditAndSplit()
+  renderDiners();
+  byId("paidBySelect").value = entry.paid_by;
+  renderItemsTable();
+  await handleReauditAndSplit();
+}
+
+/**
  * Render Section 5 via ledger.js and store the localized plain-text settlement summary.
  * @returns {Promise<void>}
  */
@@ -976,6 +1031,9 @@ async function refreshTripSettlement() {
   state.lastTripText = await renderTripLedgerSection({
     lang: state.lang,
     tripReceipts: state.tripReceipts,
+    onLoadReceipt: (entry) => {
+      loadTripEntryIntoWorkspace(entry);
+    },
     onRemoveReceipt: (receiptId) => {
       state.tripReceipts = state.tripReceipts.filter((r) => r.receipt_id !== receiptId);
       persistSessionState(state.diners, state.tripReceipts);
@@ -1214,6 +1272,24 @@ function bindExportAndUploadEvents() {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       fileInput.click();
+    }
+  });
+
+  // Allow pasting copied screenshots or receipt photos directly anywhere on the page
+  window.addEventListener("paste", (event) => {
+    const items = event.clipboardData?.items;
+    if (!items) {
+      return;
+    }
+    for (const item of items) {
+      if (item.type && item.type.startsWith("image/")) {
+        const pastedFile = item.getAsFile();
+        if (pastedFile) {
+          event.preventDefault();
+          runUploadedAnalysis(pastedFile);
+          return;
+        }
+      }
     }
   });
 }

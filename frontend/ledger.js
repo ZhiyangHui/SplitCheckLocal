@@ -101,13 +101,19 @@ export function formatLocalizedTripText(lang, data) {
 
 /**
  * Fetch POST /api/settle and render Section 5 saved pills, net balances, and transfers.
- * @param {Object} options Rendering context and mutation callback.
+ * @param {Object} options Rendering context and mutation callbacks.
  * @param {"en"|"zh"} options.lang Active UI language.
  * @param {Array<Object>} options.tripReceipts Current list of saved TripReceiptEntry items.
  * @param {Function} options.onRemoveReceipt Callback invoked with receiptId to remove.
+ * @param {Function} [options.onLoadReceipt] Optional callback invoked when a saved pill is clicked.
  * @returns {Promise<string>} Formatted plain-text settlement summary for clipboard copy.
  */
-export async function renderTripLedgerSection({ lang, tripReceipts, onRemoveReceipt }) {
+export async function renderTripLedgerSection({
+  lang,
+  tripReceipts,
+  onRemoveReceipt,
+  onLoadReceipt,
+}) {
   const section = document.getElementById("tripSection");
   if (tripReceipts.length === 0) {
     section.style.display = "none";
@@ -121,14 +127,23 @@ export async function renderTripLedgerSection({ lang, tripReceipts, onRemoveRece
   tripReceipts.forEach((entry) => {
     const totalNum = Number(entry.receipt.total || 0).toFixed(2);
     const pill = document.createElement("span");
-    pill.className = "trip-pill";
+    pill.className = "trip-pill trip-pill-clickable";
+    pill.title = t(lang, "tripLoadTitle");
     pill.innerHTML =
       `<strong>${escapeHtml(entry.receipt.merchant)}</strong> ` +
       `<span>${escapeHtml(entry.receipt.currency)} ${totalNum}</span> ` +
       `<span style="color:var(--muted);">${escapeHtml(t(lang, "paidByInline"))} ` +
       `${escapeHtml(entry.paid_by)}</span> ` +
       `<button title="Remove receipt">&times;</button>`;
-    pill.querySelector("button").onclick = () => onRemoveReceipt(entry.receipt_id);
+    pill.onclick = () => {
+      if (onLoadReceipt) {
+        onLoadReceipt(entry);
+      }
+    };
+    pill.querySelector("button").onclick = (event) => {
+      event.stopPropagation();
+      onRemoveReceipt(entry.receipt_id);
+    };
     listEl.appendChild(pill);
   });
 

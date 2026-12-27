@@ -480,6 +480,7 @@ async def analyze_receipt_image(
         processed_height=prep.processed_size[1],
         exif_transposed=prep.exif_transposed,
         manual_rotation_deg=prep.manual_rotation_deg,
+        deskew_angle_deg=prep.deskew_angle_deg,
         border_trimmed=prep.border_trimmed,
         resized=prep.resized,
     )

@@ -50,6 +50,18 @@ INK_MIN_DARK_FRACTION = 0.015
 INK_MIN_SPAN_RATIO = 0.30
 INK_COL_RIGHT_PAD_PX = 18
 
+# Projection-variance deskew scan bounds (degrees) and improvement guard
+DESKEW_SCAN_WIDTH_PX = 220
+DESKEW_MAX_ANGLE_DEG = 14.0
+DESKEW_COARSE_STEP_DEG = 2.0
+DESKEW_FINE_STEP_DEG = 0.5
+DESKEW_MIN_CORRECTION_DEG = 1.5
+DESKEW_MIN_GAIN_RATIO = 1.30
+DESKEW_FAR_ANGLE_THRESHOLD_DEG = 5.0
+DESKEW_FAR_ANGLE_MIN_GAIN_RATIO = 2.20
+DESKEW_INNER_MARGIN_RATIO = 0.14
+DESKEW_INK_THRESHOLD = 18
+
 
 @dataclass(frozen=True)
 class PreprocessSummary:
@@ -60,6 +72,7 @@ class PreprocessSummary:
         processed_size: Output (width, height) in pixels fed to VisionPsy2-850M.
         exif_transposed: True if EXIF orientation tag rotated or flipped the photo.
         manual_rotation_deg: Extra clockwise rotation degrees applied by the user.
+        deskew_angle_deg: Automatic small-angle deskew rotation applied (degrees, CCW).
         border_trimmed: True if dark tabletop borders were trimmed around the receipt.
         resized: True if the photo exceeded MAX_INPUT_LONG_EDGE_PX and was downscaled.
     """
@@ -68,6 +81,7 @@ class PreprocessSummary:
     processed_size: tuple[int, int]
     exif_transposed: bool
     manual_rotation_deg: int
+    deskew_angle_deg: float
     border_trimmed: bool
     resized: bool
 
@@ -189,12 +203,126 @@ def trim_receipt_foreground(img: Image.Image) -> Image.Image:
     return rgb.crop((left, top, right, bottom))
 
 
+def _projection_variance_score(ink_map: Image.Image, angle_deg: float) -> float:
+    """Score how horizontal text rows appear after rotating an ink-response map by angle_deg.
+
+    Args:
+        ink_map: Grayscale dark-ink response map (high values = printed strokes, 0 = paper).
+        angle_deg: Counter-clockwise candidate rotation angle in degrees.
+
+    Returns:
+        Row-sum variance inside the safe central crop (higher means sharper horizontal text rows).
+    """
+    rotated = ink_map.rotate(angle_deg, resample=Image.Resampling.BILINEAR, fillcolor=0)
+    w, h = rotated.size
+    mx = int(w * DESKEW_INNER_MARGIN_RATIO)
+    my = int(h * DESKEW_INNER_MARGIN_RATIO)
+    roi = rotated.crop((mx, my, max(mx + 1, w - mx), max(my + 1, h - my)))
+    rw, rh = roi.size
+    data = roi.tobytes()
+
+    row_sums = [sum(data[r * rw : (r + 1) * rw]) for r in range(rh)]
+    if not row_sums:
+        return 0.0
+    mean = sum(row_sums) / len(row_sums)
+    return sum((val - mean) ** 2 for val in row_sums) / len(row_sums)
+
+
+def estimate_skew_angle(img: Image.Image) -> float:
+    """Estimate small handheld tilt (-14..+14 deg) via horizontal ink-projection variance.
+
+    Args:
+        img: RGB receipt PIL image.
+
+    Returns:
+        Counter-clockwise correction angle in degrees, or 0.0 if already upright.
+    """
+    width, height = img.size
+    if width < MIN_TRIM_IMAGE_SIDE_PX or height < MIN_TRIM_IMAGE_SIDE_PX:
+        return 0.0
+
+    gray = ImageOps.grayscale(img)
+    scan_w = min(width, DESKEW_SCAN_WIDTH_PX)
+    scan_h = max(1, int(height * (scan_w / width)))
+    small = gray.resize((scan_w, scan_h), Image.Resampling.BILINEAR)
+
+    # Extract dark text strokes relative to local paper luminance to ignore desk gradients
+    bg = small.filter(ImageFilter.GaussianBlur(radius=6))
+    ink = ImageChops.subtract(bg, small).point(lambda p: p if p >= DESKEW_INK_THRESHOLD else 0)
+
+    baseline = _projection_variance_score(ink, 0.0)
+    if baseline <= 0.0:
+        return 0.0
+
+    coarse_angles = [
+        -DESKEW_MAX_ANGLE_DEG + i * DESKEW_COARSE_STEP_DEG
+        for i in range(int(2 * DESKEW_MAX_ANGLE_DEG / DESKEW_COARSE_STEP_DEG) + 1)
+    ]
+    best_angle = 0.0
+    best_score = baseline
+    for ang in coarse_angles:
+        score = _projection_variance_score(ink, ang)
+        if score > best_score:
+            best_score = score
+            best_angle = ang
+
+    # Fine pass around best coarse angle at 0.5-degree resolution
+    fine_steps = int(2 * DESKEW_COARSE_STEP_DEG / DESKEW_FINE_STEP_DEG) + 1
+    for i in range(fine_steps):
+        ang = best_angle - DESKEW_COARSE_STEP_DEG + i * DESKEW_FINE_STEP_DEG
+        if abs(ang) > DESKEW_MAX_ANGLE_DEG:
+            continue
+        score = _projection_variance_score(ink, ang)
+        if score > best_score:
+            best_score = score
+            best_angle = ang
+
+    if abs(best_angle) < DESKEW_MIN_CORRECTION_DEG:
+        return 0.0
+    # Require a decisive interior peak for larger angles to ignore crease/border artifacts
+    if abs(best_angle) >= DESKEW_MAX_ANGLE_DEG - DESKEW_FINE_STEP_DEG:
+        return 0.0
+    required_gain = (
+        DESKEW_FAR_ANGLE_MIN_GAIN_RATIO
+        if abs(best_angle) >= DESKEW_FAR_ANGLE_THRESHOLD_DEG
+        else DESKEW_MIN_GAIN_RATIO
+    )
+    if best_score < baseline * required_gain:
+        return 0.0
+    return round(best_angle, 1)
+
+
+def deskew_receipt(img: Image.Image) -> tuple[Image.Image, float]:
+    """Straighten a tilted receipt capture using projection-variance skew estimation.
+
+    Args:
+        img: RGB receipt PIL image.
+
+    Returns:
+        Tuple of (straightened RGB image, applied counter-clockwise angle in degrees).
+    """
+    angle = estimate_skew_angle(img)
+    if angle == 0.0:
+        return img, 0.0
+
+    # Sample corner pixel as neutral border fill to avoid artificial black triangles
+    rgb = img.convert("RGB")
+    corner_fill = rgb.getpixel((0, 0))
+    straightened = rgb.rotate(
+        angle,
+        resample=Image.Resampling.BICUBIC,
+        expand=True,
+        fillcolor=corner_fill,
+    )
+    return straightened, angle
+
+
 def prepare_receipt_image(
     img: Image.Image,
     rotate_clockwise_deg: int = 0,
     max_long_edge: int = MAX_INPUT_LONG_EDGE_PX,
 ) -> tuple[Image.Image, PreprocessSummary]:
-    """Normalize a raw smartphone receipt photo: EXIF upright, rotate, trim desk, resize.
+    """Normalize a raw smartphone receipt photo: EXIF upright, rotate, deskew, trim, resize.
 
     Args:
         img: Raw PIL image opened directly from upload or disk.
@@ -216,7 +344,10 @@ def prepare_receipt_image(
     if normalized_deg:
         oriented = oriented.rotate(-normalized_deg, expand=True)
 
-    trimmed = trim_receipt_foreground(oriented)
+    # Trim surrounding desk/notebook lines first so background patterns cannot fool deskew
+    trimmed_first = trim_receipt_foreground(oriented)
+    deskewed, deskew_angle = deskew_receipt(trimmed_first)
+    trimmed = trim_receipt_foreground(deskewed) if deskew_angle != 0.0 else trimmed_first
     border_trimmed = trimmed.size != oriented.size
 
     # Cap resolution so 12MP-48MP smartphone captures stay fast while keeping digits sharp
@@ -234,6 +365,7 @@ def prepare_receipt_image(
         processed_size=output_img.size,
         exif_transposed=exif_transposed,
         manual_rotation_deg=normalized_deg,
+        deskew_angle_deg=deskew_angle,
         border_trimmed=border_trimmed,
         resized=resized,
     )

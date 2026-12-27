@@ -36,7 +36,7 @@ Full per-example screenshots, raw Pass-1 VisionPsy2 outputs, Pass-2 corrections,
 |---|---|---|---|---|
 | 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4 items) | None needed | **PASS (4/4)** (~2.2 s) |
 | 2. Multi-Qty Dim Sum + 10% Service + Discount (HKD) | `moderate` | PASS (4/4 items) | None needed | **PASS (4/4)** (~2.1 s) |
-| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (`18.80` -> `18.00`, `-0.80`) | **Pass 2A (3x price strip)** | **AUTO-HEALED PASS (5/5)** (~3.0 s) |
+| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | **PASS (5/5)** (after `+2.5°` auto-deskew) | **Auto-Deskew + Pass 2A confirm** | **VERIFIED PASS (5/5)** (~3.0 s) |
 | 4. Obscured Dual-Price Ink Blot Stress Test (USD) | `extreme` | FAIL (2 obscured prices, `-30.00`) | **Pass 2A + 2B (refused guess)** | **SAFE HUMAN REVIEW FLAGGED** (~3.8 s) |
 | 5. Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.) | `real_world` | FAIL (`+3.85` VAT double-count) | **Tax-Inclusive Audit** | **AUTO-HEALED PASS (4/4)** (~2.3 s) |
 | 6. Real Photo: Crumpled Cafe Receipt + Discount (IDR) | `real_world` | FAIL (`2x` qty doubled `+82,000`) | **Qty Audit + Pass 2A confirm** | **AUTO-HEALED PASS (3/3)** (~2.3 s) |
@@ -103,7 +103,7 @@ Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt
 | Path | Role |
 |---|---|
 | `backend/config.py` | Repo-relative paths, named numerical constants, and frozen `AppSettings` |
-| `backend/image_ops.py` | HEIC opener, EXIF auto-orientation, desk trimming, 3x price strip crop, shadow removal |
+| `backend/image_ops.py` | HEIC opener, EXIF orientation, auto-deskew, desk/ink framing, 3x price strip, shadow removal |
 | `backend/privacy.py` | Local PII/card-digit pattern detection and payment-footer redaction |
 | `backend/schemas.py` | Pydantic models for receipt parsing, auditing, splitting, and trip settlement |
 | `backend/math_audit.py` | Deterministic arithmetic verifier (line qty, subtotal, grand total, confidence) |

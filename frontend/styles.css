@@ -772,6 +772,15 @@ pre {
   font-size: 12.5px;
 }
 
+.trip-pill-clickable {
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+
+.trip-pill-clickable:hover {
+  border-color: var(--blue);
+}
+
 .trip-pill button {
   background: none;
   border: none;

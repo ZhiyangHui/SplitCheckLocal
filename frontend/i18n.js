@@ -19,8 +19,8 @@ export const TRANSLATIONS = {
 
     sec1Title: "1. Load a Sample Receipt or Upload Your Own Photo",
     sec1Subtitle: "All inference runs locally via QVAC VisionPsy2-850M",
-    uploadStrong: "Drop a receipt photo here or click to upload",
-    uploadHint: "PNG / JPG / WEBP / HEIC (iPhone) · Processed locally on your device",
+    uploadStrong: "Drop, paste (Cmd/Ctrl+V), or click to upload a receipt photo",
+    uploadHint: "PNG / JPG / WEBP / HEIC (iPhone) · Auto-deskewed & processed locally",
     emptyStateHtml:
       "Select any bundled benchmark receipt above (try <strong>Sample 03: Blurry &amp; " +
       "Stained</strong> for Pass-2 self-healing, or <strong>Sample 04: Torn &amp; " +
@@ -46,6 +46,7 @@ export const TRANSLATIONS = {
     saveSafeReceipt: "Save Safe Receipt",
     rotateRescan: "Rotate 90° & Re-Scan",
     exifUpright: "EXIF Upright",
+    deskewedDeg: "Auto-Deskew {deg}°",
     rotatedDeg: "Rotated {deg}°",
     deskTrimmed: "Desk Trimmed",
     resized: "Resized",
@@ -79,7 +80,9 @@ export const TRANSLATIONS = {
     colItem: "Item",
     colQty: "Qty",
     colPrice: "Line Price",
-    colDiners: "Assigned Diners (click to toggle)",
+    colDiners: "Assigned Diners (click toggle · dbl-click solo)",
+    dinerSoloTitle: "Click to toggle · Double-click to assign exclusively",
+    tripLoadTitle: "Click to load this receipt back into editor",
     allDiners: "All",
     badgeFixed: "Pass-2 Fixed",
     badgeLow: "Low Conf",
@@ -153,8 +156,8 @@ export const TRANSLATIONS = {
 
     sec1Title: "1. 加载测试样例或上传你的实拍小票",
     sec1Subtitle: "全部视觉识别均在本地由 QVAC VisionPsy2-850M 完成",
-    uploadStrong: "拖入小票照片或点击选择上传",
-    uploadHint: "支持 PNG / JPG / WEBP / HEIC（iPhone 原图）· 仅在本机离线处理",
+    uploadStrong: "拖入、直接粘贴截图（Cmd/Ctrl+V）或点击上传小票",
+    uploadHint: "支持 PNG / JPG / WEBP / HEIC（iPhone）· 自动纠偏并 100% 本地离线处理",
     emptyStateHtml:
       "点击上方任意测试样例（推荐试 <strong>样例 03：模糊咖啡渍</strong> 体验 Pass-2 自动自愈，" +
       "或 <strong>样例 04：重度遮挡</strong> 体验安全人工兜底），或直接拖入实拍照片。",
@@ -192,6 +195,7 @@ export const TRANSLATIONS = {
     saveSafeReceipt: "保存脱敏小票",
     rotateRescan: "旋转 90° 重扫",
     exifUpright: "EXIF 自动扶正",
+    deskewedDeg: "自动纠偏 {deg}°",
     rotatedDeg: "旋转 {deg}°",
     deskTrimmed: "已裁桌边",
     resized: "已缩放",
@@ -225,7 +229,9 @@ export const TRANSLATIONS = {
     colItem: "菜品名称",
     colQty: "数量",
     colPrice: "金额",
-    colDiners: "分摊成员（点击切换）",
+    colDiners: "分摊成员（单击切换 · 双击独享）",
+    dinerSoloTitle: "单击切换分摊 · 双击设为该成员独享",
+    tripLoadTitle: "点击重新载入此小票至编辑区",
     allDiners: "全员",
     badgeFixed: "二轮自愈",
     badgeLow: "低置信度",
