@@ -19,7 +19,7 @@ EVAL_DIR = REPO_ROOT / "eval"
 
 # Application metadata
 APP_NAME = "SplitCheckLocal"
-APP_VERSION = "0.1.0"
+APP_VERSION = "1.0.0"
 
 # Deterministic audit and currency rounding tolerances (in receipt currency units)
 PRICE_ROUNDING_TOLERANCE = 0.02

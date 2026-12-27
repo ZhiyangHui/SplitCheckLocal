@@ -46,9 +46,9 @@
     </section>
 
     <section id="emptyState" class="card loading-banner">
-      Select any of the 3 bundled benchmark receipts above (try
-      <strong>Sample 03: Blurry &amp; Stained</strong> to watch Multi-View VisionPsy2 +
-      Math Self-Healing in action) or upload your own receipt.
+      Select any of the bundled benchmark receipts above (try
+      <strong>Sample 03: Blurry &amp; Stained</strong> for Pass-2 self-healing, or
+      <strong>Sample 04: Torn &amp; Obscured</strong> for safe human fallback) or upload your own.
     </section>
 
     <section id="loadingState" class="card loading-banner" style="display: none;">
@@ -145,18 +145,39 @@
           <div class="card-title">
             <span>4. Penny-Exact Group Split</span>
             <div class="split-controls">
+              <label for="paidBySelect" class="paid-by-label">Paid By:</label>
+              <select id="paidBySelect" class="mode-select"></select>
               <select id="extraMode" class="mode-select">
-                <option value="proportional">Tax/Tip/Discount: Proportional</option>
-                <option value="equal">Tax/Tip/Discount: Split Equally</option>
+                <option value="proportional">Extras: Proportional</option>
+                <option value="equal">Extras: Equal</option>
               </select>
-              <button id="copyBtn" class="btn primary" type="button">Copy Split Summary</button>
             </div>
+          </div>
+
+          <div class="export-bar">
+            <button id="saveTripBtn" class="btn primary" type="button">+ Add to Trip Ledger</button>
+            <button id="copyBtn" class="btn" type="button">Copy Summary</button>
+            <button id="pngBtn" class="btn" type="button">Download PNG Card</button>
+            <button id="csvBtn" class="btn" type="button">Export CSV</button>
           </div>
 
           <div id="reconcileNote" class="reconcile-note"></div>
           <div id="sharesGrid" class="shares-grid"></div>
         </div>
       </div>
+    </section>
+
+    <section id="tripSection" class="card" style="display: none;">
+      <div class="card-title">
+        <span>5. Multi-Receipt Trip Ledger &amp; Who-Pays-Whom Settlement</span>
+        <div class="split-controls">
+          <button id="copyTripBtn" class="btn primary" type="button">Copy Settlement</button>
+          <button id="clearTripBtn" class="btn" type="button">Clear Ledger</button>
+        </div>
+      </div>
+
+      <div id="tripReceiptsList" class="trip-receipts-list"></div>
+      <div id="tripSettlementBody" class="trip-settlement-body"></div>
     </section>
   </main>
 

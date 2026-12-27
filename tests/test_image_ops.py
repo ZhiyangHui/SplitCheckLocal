@@ -1,0 +1,57 @@
+"""Unit tests for backend.image_ops foreground trimming and enhancement helpers."""
+
+from __future__ import annotations
+
+from PIL import Image, ImageDraw
+
+from backend.image_ops import (
+    crop_and_enhance_price_column,
+    encode_image_data_url,
+    enhance_full_receipt_shadow_free,
+    trim_receipt_foreground,
+)
+
+
+def _make_receipt_on_dark_desk() -> Image.Image:
+    """Build a synthetic white receipt centered inside a wide dark tabletop frame."""
+    canvas = Image.new("RGB", (800, 1000), (22, 24, 28))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle([200, 150, 600, 850], fill=(248, 246, 240))
+    return canvas
+
+
+def test_trim_receipt_foreground_removes_dark_desk_margins() -> None:
+    """Dark margins around a bright receipt should be trimmed tightly."""
+    img = _make_receipt_on_dark_desk()
+    trimmed = trim_receipt_foreground(img)
+
+    assert trimmed.width < img.width * 0.65
+    assert trimmed.height < img.height * 0.85
+    assert trimmed.width >= 380
+    assert trimmed.height >= 680
+
+
+def test_crop_and_enhance_price_column_returns_upscaled_rgb() -> None:
+    """Price column crop must produce a valid upscaled RGB image."""
+    img = _make_receipt_on_dark_desk()
+    strip = crop_and_enhance_price_column(img)
+
+    assert strip.mode == "RGB"
+    assert strip.width > 200
+    assert strip.height > 300
+
+
+def test_shadow_free_enhancement_preserves_rgb_output() -> None:
+    """Shadow-free enhancement must return a valid RGB image ready for VisionPsy2."""
+    img = _make_receipt_on_dark_desk()
+    enhanced = enhance_full_receipt_shadow_free(img)
+
+    assert enhanced.mode == "RGB"
+    assert enhanced.width >= 400
+
+
+def test_encode_image_data_url_formats_png_prefix() -> None:
+    """Data URL helper must include the PNG MIME prefix."""
+    tiny = Image.new("RGB", (16, 16), (255, 255, 255))
+    uri = encode_image_data_url(tiny, fmt="PNG")
+    assert uri.startswith("data:image/png;base64,")

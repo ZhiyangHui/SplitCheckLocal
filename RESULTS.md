@@ -10,9 +10,10 @@
 
 | Example | Difficulty | Pass-1 Exact Match | Pass-1 Math Audit | Pass-2 Triggered | Final Exact Match | Final Math Audit | Needs Human Review | Total Latency |
 |---|---|---|---|---|---|---|---|---:|
-| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2180 ms |
-| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2178 ms |
-| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (4/5) | FAIL | Yes | PASS (5/5) | PASS | No | 3251 ms |
+| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2057 ms |
+| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2049 ms |
+| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (4/5) | FAIL | Yes | PASS (5/5) | PASS | No | 2830 ms |
+| 4. Obscured Price Ink Blot (Human Fallback Test, USD) | `extreme` | PASS (3/3) | PASS | Yes | PASS (3/3) | PASS | Yes | 2555 ms |
 
 ---
 ## Example 1: Clean Bistro Receipt (USD)
@@ -33,7 +34,7 @@
 
 - **Expected Totals:** Subtotal=`82.00` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2173 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2052 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -98,7 +99,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2180 ms)
+### 4. Final Result & Corrections Applied (Total 2057 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -133,7 +134,7 @@
 
 - **Expected Totals:** Subtotal=`304.00` | Tax=`0.00` | Service=`30.40` | Tip=`0.00` | Discount=`-20.00` | **Grand Total=`314.40`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2174 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2045 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -198,7 +199,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2178 ms)
+### 4. Final Result & Corrections Applied (Total 2049 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -234,7 +235,7 @@
 
 - **Expected Totals:** Subtotal=`76.00` | Tax=`6.46` | Service=`0.00` | Tip=`12.00` | Discount=`-0.00` | **Grand Total=`94.46`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2535 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2384 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -309,7 +310,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 3251 ms)
+### 4. Final Result & Corrections Applied (Total 2830 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -325,6 +326,100 @@
 **Corrections & Safeguards Marked:**
 - **Pass 2 (Multi-View VisionPsy2 + Math Reconciliation)** (`unique_math_verified_correction`): Disputed readings between full-page Pass 1 and 3x zoomed price strip: item[1] (18.00 vs 18.80). Exactly 1 combination satisfied both subtotal (76.00) and grand total (94.46) invariants with zero invented digits. | Changes: Spicy Tonkotsu Ramen: 18.00 -> 18.80 (from 3x zoomed strip)
 - **Final Status:** `VERIFIED READY TO SPLIT` | Exact Match vs Ground Truth: `YES`
+
+---
+## Example 4: Obscured Price Ink Blot (Human Fallback Test, USD)
+**Scenario:** Opaque ink blot obscures an item price; verifies safe refusal to hallucinate.
+
+### 1. Input Image
+![Obscured Price Ink Blot (Human Fallback Test, USD)](samples/04_torn_missing_digit.png)
+
+### 2. Expected Result
+- **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD
+
+| # | Item | Qty | Unit Price | Line Total |
+|---|---|---:|---:|---:|
+| 1 | Avocado Street Nachos | 1 | 14.00 | 14.00 |
+| 2 | Crispy Duck Tacos | 2 | 12.00 | 24.00 |
+| 3 | Lime Agua Fresca | 1 | 6.00 | 6.00 |
+
+- **Expected Totals:** Subtotal=`44.00` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
+
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2021 ms)
+- **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
+
+| # | Item | Qty | Unit Price | Line Total | Confidence | Note |
+|---|---|---:|---:|---:|---|---|
+| 1 | Avocado Street Nachos | 1 | 14.00 | 14.00 | `high` | - |
+| 2 | Crispy Duck Tacos | 2 | 12.00 | 24.00 | `low` | blurred |
+| 3 | Lime Agua Fresca | 1 | 6.00 | 6.00 | `medium` | faded |
+
+- **Totals:** Subtotal=`44.0` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
+
+**Pass-1 Deterministic Audit Findings:**
+- `[WARNING] LOW_VISUAL_CONFIDENCE`: Low visual confidence on 'Crispy Duck Tacos' (blurred).
+- `[WARNING] BLURRY_OR_DAMAGED_IMAGE`: VisionPsy2 flagged this receipt as blurry, faded, or partially obscured.
+
+<details>
+<summary>Raw VisionPsy2-850M Pass-1 JSON Output</summary>
+
+```json
+{
+  "merchant": "SUNSET CANTINA KITCHEN",
+  "currency": "USD",
+  "date": "2026-12-26",
+  "items": [
+    {
+      "name": "Avocado Street Nachos",
+      "quantity": 1,
+      "unit_price": 14.00,
+      "line_total": 14.00,
+      "confidence": "high",
+      "visual_note": null
+    },
+    {
+      "name": "Crispy Duck Tacos",
+      "quantity": 2,
+      "unit_price": 12.00,
+      "line_total": 24.00,
+      "confidence": "low",
+      "visual_note": "blurred"
+    },
+    {
+      "name": "Lime Agua Fresca",
+      "quantity": 1,
+      "unit_price": 6.00,
+      "line_total": 6.00,
+      "confidence": "medium",
+      "visual_note": "faded"
+    }
+  ],
+  "subtotal": 44.00,
+  "tax": 3.52,
+  "service_charge": 0.00,
+  "tip": 7.00,
+  "discount": 0.00,
+  "total": 54.52,
+  "image_quality": "blurry_or_damaged",
+  "uncertainty_notes": ["blurred"]
+}
+```
+</details>
+
+### 4. Final Result & Corrections Applied (Total 2555 ms)
+- **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
+
+| # | Item | Qty | Unit Price | Line Total | Confidence | Note |
+|---|---|---:|---:|---:|---|---|
+| 1 | Avocado Street Nachos | 1 | 14.00 | 14.00 | `high` | - |
+| 2 | Crispy Duck Tacos | 2 | 12.00 | 24.00 | `low` | blurred |
+| 3 | Lime Agua Fresca | 1 | 6.00 | 6.00 | `medium` | faded |
+
+- **Totals:** Subtotal=`44.0` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
+
+**Corrections & Safeguards Marked:**
+- **Pass 2 (Multi-View VisionPsy2 + Math Reconciliation)** (`unique_math_verified_correction`): Disputed readings between full-page Pass 1 and 3x zoomed price strip: item[2] (24.00 vs 8.00), item[3] (6.00 vs 44.00). Exactly 1 combination satisfied both subtotal (44.00) and grand total (54.52) invariants with zero invented digits. | Changes: None
+- **Final Status:** `NEEDS HUMAN REVIEW (flagged in UI)` | Exact Match vs Ground Truth: `YES`
 
 ---
 ## What Might Still Go Wrong (Failure Modes & Limitations)

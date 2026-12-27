@@ -7,8 +7,6 @@ invariants or visual confidence checks fail.
 
 from __future__ import annotations
 
-import base64
-import io
 import itertools
 import json
 import logging
@@ -17,32 +15,25 @@ import time
 from typing import Any
 
 import httpx
-from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image
 
 from backend.config import (
-    AUTOCONTRAST_CUTOFF_PERCENT,
-    CONTRAST_ENHANCE_FACTOR,
+    DEFAULT_REPEAT_PENALTY,
     GREEDY_TEMPERATURE,
     HEALTH_CHECK_TIMEOUT_SECONDS,
-    LARGE_STRIP_UPSCALE_FACTOR,
     LLAMA_SERVER_MODEL_ALIAS,
     MAX_DISPUTED_ITEMS_FOR_SEARCH,
     PASS1_MAX_TOKENS,
     PASS2_MAX_TOKENS,
-    PRICE_COL_X_END_RATIO,
-    PRICE_COL_X_START_RATIO,
-    PRICE_COL_Y_END_RATIO,
-    PRICE_COL_Y_START_RATIO,
     PRICE_EXACT_EPSILON,
     PRICE_ROUNDING_TOLERANCE,
-    SMALL_STRIP_UPSCALE_FACTOR,
-    SMALL_STRIP_WIDTH_THRESHOLD_PX,
-    UNSHARP_PERCENT,
-    UNSHARP_RADIUS,
-    UNSHARP_THRESHOLD,
     AppSettings,
-    DEFAULT_REPEAT_PENALTY,
     load_settings,
+)
+from backend.image_ops import (
+    crop_and_enhance_price_column,
+    encode_image_data_url,
+    enhance_full_receipt_shadow_free,
 )
 from backend.math_audit import audit_receipt, round_currency
 from backend.schemas import (
@@ -97,64 +88,6 @@ Return ONLY a JSON array of numbers in exact top-to-bottom order (do not include
 
 VALID_CONFIDENCE_LEVELS = {"high", "medium", "low"}
 VALID_IMAGE_QUALITIES = {"clear", "moderate", "blurry_or_damaged"}
-
-
-def _encode_image_data_url(img: Image.Image, fmt: str = "PNG") -> str:
-    """Serialize a PIL image to an inline base64 data URI for llama-server.
-
-    Args:
-        img: Source PIL image.
-        fmt: Image encoding format ("PNG" or "JPEG").
-
-    Returns:
-        Base64 data URL string suitable for OpenAI-compatible image_url payloads.
-    """
-    buf = io.BytesIO()
-    img.convert("RGB").save(buf, format=fmt)
-    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-    mime = "image/png" if fmt.upper() == "PNG" else "image/jpeg"
-    return f"data:{mime};base64,{encoded}"
-
-
-def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
-    """Crop the right-aligned price strip, upscale, boost contrast, and sharpen strokes.
-
-    Args:
-        img: Original full receipt PIL image.
-
-    Returns:
-        RGB PIL image focused on the right-hand price column for Pass-2 re-reading.
-    """
-    width, height = img.size
-    crop_box = (
-        int(width * PRICE_COL_X_START_RATIO),
-        int(height * PRICE_COL_Y_START_RATIO),
-        int(width * PRICE_COL_X_END_RATIO),
-        int(height * PRICE_COL_Y_END_RATIO),
-    )
-    strip = img.crop(crop_box)
-
-    gray = ImageOps.grayscale(strip)
-    auto = ImageOps.autocontrast(gray, cutoff=AUTOCONTRAST_CUTOFF_PERCENT)
-    scale = (
-        SMALL_STRIP_UPSCALE_FACTOR
-        if auto.width < SMALL_STRIP_WIDTH_THRESHOLD_PX
-        else LARGE_STRIP_UPSCALE_FACTOR
-    )
-
-    upscaled = auto.resize(
-        (int(auto.width * scale), int(auto.height * scale)),
-        Image.Resampling.LANCZOS,
-    )
-    sharpened = upscaled.filter(
-        ImageFilter.UnsharpMask(
-            radius=UNSHARP_RADIUS,
-            percent=UNSHARP_PERCENT,
-            threshold=UNSHARP_THRESHOLD,
-        )
-    )
-    boosted = ImageEnhance.Contrast(sharpened).enhance(CONTRAST_ENHANCE_FACTOR)
-    return boosted.convert("RGB")
 
 
 def _extract_json_block(raw_text: str) -> Any:
@@ -304,7 +237,7 @@ async def _call_visionpsy(
     Raises:
         httpx.HTTPError: If the local llama-server request fails or times out.
     """
-    data_url = _encode_image_data_url(img, fmt="PNG")
+    data_url = encode_image_data_url(img, fmt="PNG")
     # VisionPsy2 requires image content before text and non-thinking template mode
     payload = {
         "model": LLAMA_SERVER_MODEL_ALIAS,
@@ -528,7 +461,7 @@ async def analyze_receipt_image(
 
     if should_trigger_pass2 and raw_receipt.items:
         strip_img = crop_and_enhance_price_column(img)
-        pass2_crop_url = _encode_image_data_url(strip_img, fmt="PNG")
+        pass2_crop_url = encode_image_data_url(strip_img, fmt="PNG")
         raw_text_2, lat_2 = await _call_visionpsy(
             strip_img,
             PASS2_PRICE_COLUMN_PROMPT,
@@ -537,7 +470,7 @@ async def analyze_receipt_image(
         )
         traces.append(
             PassTrace(
-                pass_name="Pass 2 - 3x Zoomed & Sharpened Price-Column Re-Read",
+                pass_name="Pass 2A - 3x Zoomed & Sharpened Price-Column Re-Read",
                 prompt_used=PASS2_PRICE_COLUMN_PROMPT,
                 raw_model_text=raw_text_2,
                 latency_ms=lat_2,
@@ -548,7 +481,7 @@ async def analyze_receipt_image(
         try:
             parsed_nums = _extract_json_block(raw_text_2)
             if not isinstance(parsed_nums, list):
-                raise ValueError("Pass 2 did not return a JSON array of numbers")
+                raise ValueError("Pass 2A did not return a JSON array of numbers")
             clean_nums = [v for v in (_to_float(x, None) for x in parsed_nums) if v is not None]
             reconciled, step = _reconcile_multiview_prices(raw_receipt, clean_nums)
             corrections.append(step)
@@ -556,18 +489,71 @@ async def analyze_receipt_image(
                 final_receipt = reconciled
                 final_audit = audit_receipt(final_receipt)
         except (json.JSONDecodeError, ValueError) as exc:
-            logger.warning("Failed to parse Pass-2 zoomed price array: %s", exc)
+            logger.warning("Failed to parse Pass-2A zoomed price array: %s", exc)
             corrections.append(
                 CorrectionStep(
-                    stage="Pass 2 (Zoomed Price-Column Re-Read)",
+                    stage="Pass 2A (Zoomed Price-Column Re-Read)",
                     action="parse_error",
                     detail=(
                         f"Could not parse zoomed price list ({exc}); "
-                        "retained Pass 1 for human review."
+                        "retained Pass 1 for fallback or review."
                     ),
                     changed_fields=[],
                 )
             )
+
+        # Pass 2B fallback: if math still fails, try a shadow-normalized full receipt re-read
+        if not final_audit.passed:
+            shadow_free = enhance_full_receipt_shadow_free(img)
+            raw_text_2b, lat_2b = await _call_visionpsy(
+                shadow_free,
+                PASS1_PROMPT,
+                active_settings,
+                PASS1_MAX_TOKENS,
+            )
+            traces.append(
+                PassTrace(
+                    pass_name="Pass 2B - Shadow-Normalized Full-Receipt Fallback",
+                    prompt_used=PASS1_PROMPT,
+                    raw_model_text=raw_text_2b,
+                    latency_ms=lat_2b,
+                    image_variant="shadow_normalized_full_receipt",
+                )
+            )
+            try:
+                parsed_2b = _extract_json_block(raw_text_2b)
+                if not isinstance(parsed_2b, dict):
+                    raise ValueError("Pass 2B did not return a JSON object")
+                cand_2b = _parse_receipt_payload(parsed_2b)
+                audit_2b = audit_receipt(cand_2b)
+                if audit_2b.passed and cand_2b.items:
+                    final_receipt = cand_2b
+                    final_audit = audit_2b
+                    corrections.append(
+                        CorrectionStep(
+                            stage="Pass 2B (Shadow-Normalized Full-Receipt Fallback)",
+                            action="adopted_shadow_free_pass",
+                            detail=(
+                                "Shadow-normalized full re-read passed every deterministic "
+                                "math invariant."
+                            ),
+                            changed_fields=["Adopted verified shadow-normalized parse"],
+                        )
+                    )
+                else:
+                    corrections.append(
+                        CorrectionStep(
+                            stage="Pass 2B (Shadow-Normalized Full-Receipt Fallback)",
+                            action="kept_human_review",
+                            detail=(
+                                "Shadow-normalized fallback also failed math invariants; "
+                                "refusing to hallucinate digits and flagging for human edit."
+                            ),
+                            changed_fields=[],
+                        )
+                    )
+            except (json.JSONDecodeError, ValueError) as exc:
+                logger.warning("Pass-2B shadow-normalized parse failed: %s", exc)
 
     # Fill an omitted subtotal directly from verified item totals
     if final_receipt.subtotal is None and final_receipt.items:

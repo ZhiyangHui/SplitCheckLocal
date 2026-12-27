@@ -1,7 +1,8 @@
 /**
  * Interactive UI controller for SplitCheckLocal.
  * Coordinates sample selection, local receipt uploads, Pass-2 zoomed crop diffs,
- * inline human-in-the-loop audit corrections, and penny-exact group split rendering.
+ * inline human-in-the-loop audit corrections, penny-exact splitting, offline PNG/CSV
+ * export, and multi-receipt Who-Pays-Whom trip settlement.
  */
 
 import {
@@ -11,7 +12,9 @@ import {
   fetchSamples,
   reauditReceipt,
   requestSplit,
+  requestTripSettlement,
 } from "/static/api.js";
+import { downloadSplitCardPng, downloadSplitCsv } from "/static/export.js";
 
 // Default table diners pre-populated for immediate zero-click demo splitting
 const DEFAULT_DINERS = ["Alice", "Bob", "Charlie"];
@@ -27,7 +30,10 @@ const state = {
   audit: null,
   diners: [...DEFAULT_DINERS],
   assignments: {},
+  lastSplitData: null,
   lastSplitText: "",
+  tripReceipts: [],
+  lastTripText: "",
 };
 
 /**
@@ -200,17 +206,18 @@ function renderPass2Inspector(data) {
   pass2Box.style.display = "block";
   byId("pass2CropImg").src = data.pass2_crop_data_url;
 
-  const firstStep = data.auto_corrections[0];
-  byId("pass2Summary").textContent = firstStep
-    ? firstStep.detail
-    : "Pass 2 zoomed price column re-read completed.";
+  const summaryParts = (data.auto_corrections || []).map((step) => step.detail);
+  byId("pass2Summary").textContent =
+    summaryParts.join(" ") || "Pass 2 zoomed price column re-read completed.";
 
   const diffList = byId("pass2Diffs");
   diffList.innerHTML = "";
-  (firstStep?.changed_fields || []).forEach((change) => {
-    const li = document.createElement("li");
-    li.textContent = change;
-    diffList.appendChild(li);
+  (data.auto_corrections || []).forEach((step) => {
+    (step.changed_fields || []).forEach((change) => {
+      const li = document.createElement("li");
+      li.textContent = change;
+      diffList.appendChild(li);
+    });
   });
 }
 
@@ -303,11 +310,15 @@ function renderAuditBanner() {
 }
 
 /**
- * Render removable diner chips in the diner toolbar.
+ * Render removable diner chips and keep the Paid By dropdown synchronized.
  */
 function renderDiners() {
   const list = byId("dinersList");
   list.innerHTML = "";
+
+  const paidBySelect = byId("paidBySelect");
+  const prevPayer = paidBySelect.value;
+  paidBySelect.innerHTML = "";
 
   state.diners.forEach((name) => {
     const chip = document.createElement("span");
@@ -322,7 +333,14 @@ function renderDiners() {
       renderWorkspace();
     };
     list.appendChild(chip);
+
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    paidBySelect.appendChild(opt);
   });
+
+  paidBySelect.value = state.diners.includes(prevPayer) ? prevPayer : state.diners[0];
 }
 
 /**
@@ -392,7 +410,6 @@ function renderItemsTable() {
     tbody.appendChild(tr);
   });
 
-  // Sync bottom totals inputs with the current receipt model
   byId("fSubtotal").value =
     state.receipt.subtotal != null ? Number(state.receipt.subtotal).toFixed(2) : "";
   byId("fTax").value = Number(state.receipt.tax || 0).toFixed(2);
@@ -480,6 +497,17 @@ async function handleReauditAndSplit() {
 }
 
 /**
+ * Serialize current item-to-diner assignment sets into the backend API array format.
+ * @returns {Array<Object>} Array of ItemAssignment objects.
+ */
+function buildAssignmentsPayload() {
+  return state.receipt.items.map((item) => ({
+    item_id: item.id,
+    diners: Array.from(state.assignments[item.id] || state.diners),
+  }));
+}
+
+/**
  * Request penny-exact per-diner totals from the backend and render share cards.
  * @returns {Promise<void>}
  */
@@ -489,17 +517,13 @@ async function refreshSplitCards() {
   }
   syncTotalsFromInputs();
 
-  const assignments = state.receipt.items.map((item) => ({
-    item_id: item.id,
-    diners: Array.from(state.assignments[item.id] || state.diners),
-  }));
-
   const data = await requestSplit({
     receipt: state.receipt,
     diners: state.diners,
-    assignments,
+    assignments: buildAssignmentsPayload(),
     extra_split_mode: byId("extraMode").value,
   });
+  state.lastSplitData = data;
   state.lastSplitText = data.summary_text;
 
   const pennySuffix = data.penny_adjustment_note
@@ -545,6 +569,105 @@ async function refreshSplitCards() {
 }
 
 /**
+ * Snapshot the current receipt and payer into the multi-receipt trip ledger and settle.
+ * @returns {Promise<void>}
+ */
+async function addCurrentReceiptToTrip() {
+  if (!state.receipt) {
+    return;
+  }
+  syncTotalsFromInputs();
+
+  const paidBy = byId("paidBySelect").value || state.diners[0];
+  const entryId = `trip_${Date.now()}_${state.tripReceipts.length + 1}`;
+  state.tripReceipts.push({
+    receipt_id: entryId,
+    paid_by: paidBy,
+    receipt: structuredClone(state.receipt),
+    diners: [...state.diners],
+    assignments: buildAssignmentsPayload(),
+    extra_split_mode: byId("extraMode").value,
+  });
+
+  await refreshTripSettlement();
+}
+
+/**
+ * Call POST /api/settle and render per-currency net balances and transfer cards.
+ * @returns {Promise<void>}
+ */
+async function refreshTripSettlement() {
+  const section = byId("tripSection");
+  if (state.tripReceipts.length === 0) {
+    section.style.display = "none";
+    state.lastTripText = "";
+    return;
+  }
+
+  section.style.display = "block";
+  const listEl = byId("tripReceiptsList");
+  listEl.innerHTML = "";
+
+  state.tripReceipts.forEach((entry) => {
+    const totalNum = Number(entry.receipt.total || 0).toFixed(2);
+    const pill = document.createElement("span");
+    pill.className = "trip-pill";
+    pill.innerHTML =
+      `<strong>${escapeHtml(entry.receipt.merchant)}</strong> ` +
+      `<span>${escapeHtml(entry.receipt.currency)} ${totalNum}</span> ` +
+      `<span style="color:var(--muted);">Paid by ${escapeHtml(entry.paid_by)}</span> ` +
+      `<button title="Remove receipt">&times;</button>`;
+    pill.querySelector("button").onclick = () => {
+      state.tripReceipts = state.tripReceipts.filter((r) => r.receipt_id !== entry.receipt_id);
+      refreshTripSettlement();
+    };
+    listEl.appendChild(pill);
+  });
+
+  const data = await requestTripSettlement({ receipts: state.tripReceipts });
+  state.lastTripText = data.summary_text;
+
+  const body = byId("tripSettlementBody");
+  body.innerHTML = "";
+
+  data.settlements.forEach((group) => {
+    const box = document.createElement("div");
+    box.className = "currency-box";
+
+    const balancesHtml = group.balances
+      .map((bal) => {
+        const cls = bal.net_balance > 0.005 ? "bal-pos" : bal.net_balance < -0.005 ? "bal-neg" : "";
+        const sign = bal.net_balance >= 0 ? "+" : "";
+        return (
+          `<span class="bal-chip ${cls}">` +
+          `${escapeHtml(bal.diner)}: ${sign}${bal.net_balance.toFixed(2)}</span>`
+        );
+      })
+      .join("");
+
+    const transfersHtml =
+      group.transfers.length === 0
+        ? `<div class="reconcile-note">All balances are settled.</div>`
+        : group.transfers
+            .map(
+              (tx) => `
+              <div class="transfer-row">
+                <span><strong>${escapeHtml(tx.from_diner)}</strong> pays <strong>${escapeHtml(tx.to_diner)}</strong></span>
+                <span class="transfer-amt">${escapeHtml(group.currency)} ${tx.amount.toFixed(2)}</span>
+              </div>`
+            )
+            .join("");
+
+    box.innerHTML = `
+      <h4>${escapeHtml(group.currency)} Ledger · ${group.receipt_count} receipt(s) · Total ${escapeHtml(group.currency)} ${group.total_spend.toFixed(2)}</h4>
+      <div class="balances-row">${balancesHtml}</div>
+      <div class="transfer-list">${transfersHtml}</div>
+    `;
+    body.appendChild(box);
+  });
+}
+
+/**
  * Re-render all right-column workspace sections after state changes.
  */
 function renderWorkspace() {
@@ -555,7 +678,7 @@ function renderWorkspace() {
 }
 
 /**
- * Bind DOM event listeners for diner management, inline edits, uploads, and copy action.
+ * Bind DOM event listeners for diner management, inline edits, exports, and trip ledger.
  */
 function bindEvents() {
   byId("addDinerBtn").onclick = () => {
@@ -580,6 +703,7 @@ function bindEvents() {
   });
 
   byId("extraMode").addEventListener("change", refreshSplitCards);
+  byId("saveTripBtn").onclick = addCurrentReceiptToTrip;
 
   byId("copyBtn").onclick = async () => {
     if (!state.lastSplitText) {
@@ -588,8 +712,38 @@ function bindEvents() {
     await navigator.clipboard.writeText(state.lastSplitText);
     byId("copyBtn").textContent = "Copied";
     setTimeout(() => {
-      byId("copyBtn").textContent = "Copy Split Summary";
+      byId("copyBtn").textContent = "Copy Summary";
     }, COPY_FEEDBACK_MS);
+  };
+
+  byId("pngBtn").onclick = () => {
+    if (!state.receipt || !state.lastSplitData) {
+      return;
+    }
+    downloadSplitCardPng(state.receipt, state.lastSplitData, Boolean(state.audit?.passed));
+  };
+
+  byId("csvBtn").onclick = () => {
+    if (!state.receipt || !state.lastSplitData) {
+      return;
+    }
+    downloadSplitCsv(state.receipt, state.lastSplitData);
+  };
+
+  byId("copyTripBtn").onclick = async () => {
+    if (!state.lastTripText) {
+      return;
+    }
+    await navigator.clipboard.writeText(state.lastTripText);
+    byId("copyTripBtn").textContent = "Copied";
+    setTimeout(() => {
+      byId("copyTripBtn").textContent = "Copy Settlement";
+    }, COPY_FEEDBACK_MS);
+  };
+
+  byId("clearTripBtn").onclick = () => {
+    state.tripReceipts = [];
+    refreshTripSettlement();
   };
 
   const uploadBox = byId("uploadBox");

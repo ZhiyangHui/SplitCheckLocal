@@ -217,8 +217,37 @@ def degrade_receipt_realistic(img: Image.Image) -> Image.Image:
     return out.filter(ImageFilter.GaussianBlur(radius=CAMERA_BLUR_RADIUS))
 
 
+def obscure_price_with_ink_blot(img: Image.Image) -> Image.Image:
+    """Place an opaque dark smudge over one line-item price to test safe human fallback.
+
+    Args:
+        img: Clean receipt RGB image.
+
+    Returns:
+        Degraded RGB image where one item price is genuinely illegible, forcing human review.
+    """
+    width, height = img.size
+    out = img.convert("RGBA")
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    odraw = ImageDraw.Draw(overlay)
+
+    # Heavy opaque ink/grease blot completely covering the 2nd item's price digits
+    blot_x, blot_y = int(width * 0.86), int(height * 0.37)
+    odraw.ellipse(
+        [blot_x - 52, blot_y - 24, blot_x + 48, blot_y + 24],
+        fill=(24, 22, 20, 248),
+    )
+    odraw.ellipse(
+        [blot_x - 36, blot_y - 30, blot_x + 32, blot_y + 28],
+        fill=(18, 16, 15, 252),
+    )
+
+    merged = Image.alpha_composite(out, overlay).convert("RGB")
+    return merged.filter(ImageFilter.GaussianBlur(radius=0.8))
+
+
 def main() -> None:
-    """Generate the three Track 01 benchmark receipt images and ground_truth.json."""
+    """Generate four Track 01 benchmark receipt images and ground_truth.json."""
     SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
 
     sample_1 = render_receipt(
@@ -301,6 +330,31 @@ def main() -> None:
         text_color=FADED_INK_RGB,
     )
     degrade_receipt_realistic(sample_3_clean).save(SAMPLES_DIR / "03_blurry_stained.png")
+
+    sample_4_clean = render_receipt(
+        header_lines=[
+            "SUNSET CANTINA KITCHEN",
+            "77 Coral Way, Fictional Bay",
+            "Date: 2026-12-26  Check #512",
+            "Currency: USD",
+        ],
+        lines=[
+            ("1x Avocado Street Nachos", "14.00", False),
+            ("2x Crispy Duck Tacos @ 12.00", "24.00", False),
+            ("1x Lime Agua Fresca", "6.00", False),
+            ("---", "", False),
+            ("Subtotal", "44.00", False),
+            ("Sales Tax (8%)", "3.52", False),
+            ("Tip", "7.00", False),
+            ("---", "", False),
+            ("TOTAL", "54.52", True),
+        ],
+        footer_lines=[
+            "Stress test: obscured price must trigger human review",
+            "Sample 04 - Extreme Obscured Digit Case",
+        ],
+    )
+    obscure_price_with_ink_blot(sample_4_clean).save(SAMPLES_DIR / "04_torn_missing_digit.png")
 
     ground_truth = [
         {
@@ -443,6 +497,45 @@ def main() -> None:
                 "tip": 12.00,
                 "discount": 0.00,
                 "total": 94.46,
+            },
+        },
+        {
+            "id": "sample_04",
+            "title": "Obscured Price Ink Blot (Human Fallback Test, USD)",
+            "difficulty": "extreme",
+            "filename": "04_torn_missing_digit.png",
+            "description": (
+                "Opaque ink blot obscures an item price; verifies safe refusal to hallucinate."
+            ),
+            "expected": {
+                "merchant": "SUNSET CANTINA KITCHEN",
+                "currency": "USD",
+                "items": [
+                    {
+                        "name": "Avocado Street Nachos",
+                        "quantity": 1,
+                        "unit_price": 14.00,
+                        "line_total": 14.00,
+                    },
+                    {
+                        "name": "Crispy Duck Tacos",
+                        "quantity": 2,
+                        "unit_price": 12.00,
+                        "line_total": 24.00,
+                    },
+                    {
+                        "name": "Lime Agua Fresca",
+                        "quantity": 1,
+                        "unit_price": 6.00,
+                        "line_total": 6.00,
+                    },
+                ],
+                "subtotal": 44.00,
+                "tax": 3.52,
+                "service_charge": 0.00,
+                "tip": 7.00,
+                "discount": 0.00,
+                "total": 54.52,
             },
         },
     ]

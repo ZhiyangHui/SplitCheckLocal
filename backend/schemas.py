@@ -190,3 +190,68 @@ class SampleReceiptMeta(BaseModel):
     description: str
     image_url: str
     expected: dict
+
+
+class TripReceiptEntry(BaseModel):
+    """One verified receipt inside a multi-receipt trip ledger, including who paid."""
+
+    receipt_id: str
+    paid_by: str = Field(..., min_length=1, description="Diner who paid the merchant upfront")
+    receipt: ParsedReceipt
+    diners: list[str] = Field(..., min_length=1)
+    assignments: list[ItemAssignment] = Field(default_factory=list)
+    extra_split_mode: ExtraSplitMode = Field(default="proportional")
+
+    def to_split_request(self) -> SplitRequest:
+        """Convert this trip entry into a standard single-receipt SplitRequest.
+
+        Returns:
+            SplitRequest with matching receipt, diners, assignments, and split mode.
+        """
+        return SplitRequest(
+            receipt=self.receipt,
+            diners=self.diners,
+            assignments=self.assignments,
+            extra_split_mode=self.extra_split_mode,
+        )
+
+
+class TripSettlementRequest(BaseModel):
+    """Input payload for settling balances across multiple receipts in a single outing."""
+
+    receipts: list[TripReceiptEntry] = Field(..., min_length=1)
+
+
+class PersonBalance(BaseModel):
+    """Aggregated upfront payment, consumed share, and net balance for one diner."""
+
+    diner: str
+    total_paid: float
+    total_owed: float
+    net_balance: float = Field(..., description="Positive means receive money; negative means pay")
+
+
+class TransferInstruction(BaseModel):
+    """Single peer-to-peer payment in a minimized settlement plan."""
+
+    from_diner: str
+    to_diner: str
+    amount: float
+
+
+class CurrencySettlement(BaseModel):
+    """Settlement summary isolated to one receipt currency (never mixes currencies)."""
+
+    currency: str
+    receipt_count: int
+    total_spend: float
+    balances: list[PersonBalance]
+    transfers: list[TransferInstruction]
+
+
+class TripSettlementResponse(BaseModel):
+    """Multi-receipt settlement response across one or more currencies."""
+
+    receipt_count: int
+    settlements: list[CurrencySettlement]
+    summary_text: str

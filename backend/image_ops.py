@@ -1,0 +1,198 @@
+"""Receipt image preprocessing, foreground auto-trimming, and Pass-2 enhancement helpers.
+
+Uses pure Pillow image operations (zero heavy native vision dependencies) so the
+pipeline stays fast, deterministic, and trivial to reproduce across macOS, Linux, and Windows.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
+
+from backend.config import (
+    AUTOCONTRAST_CUTOFF_PERCENT,
+    CONTRAST_ENHANCE_FACTOR,
+    LARGE_STRIP_UPSCALE_FACTOR,
+    PRICE_COL_X_END_RATIO,
+    PRICE_COL_X_START_RATIO,
+    PRICE_COL_Y_END_RATIO,
+    PRICE_COL_Y_START_RATIO,
+    SMALL_STRIP_UPSCALE_FACTOR,
+    SMALL_STRIP_WIDTH_THRESHOLD_PX,
+    UNSHARP_PERCENT,
+    UNSHARP_RADIUS,
+    UNSHARP_THRESHOLD,
+)
+
+# Foreground paper-trimming thresholds (0-255 grayscale luminance scale)
+DARK_BORDER_LUMA_THRESHOLD = 115
+FOREGROUND_ACTIVE_FRACTION = 0.25
+FOREGROUND_MIN_SPAN_RATIO = 0.40
+FOREGROUND_TRIM_PADDING_PX = 8
+SHADOW_BLUR_RADIUS_PX = 24
+FULL_ENHANCE_MIN_WIDTH_PX = 960
+FULL_ENHANCE_UPSCALE_CAP = 1.8
+FULL_ENHANCE_CONTRAST = 1.65
+
+
+def encode_image_data_url(img: Image.Image, fmt: str = "PNG") -> str:
+    """Serialize a PIL image to an inline base64 data URI for local llama-server calls.
+
+    Args:
+        img: Source PIL image.
+        fmt: Output format ("PNG" or "JPEG").
+
+    Returns:
+        Data URI string ready for OpenAI-compatible image_url payloads.
+    """
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format=fmt)
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+    mime = "image/png" if fmt.upper() == "PNG" else "image/jpeg"
+    return f"data:{mime};base64,{encoded}"
+
+
+def trim_receipt_foreground(img: Image.Image) -> Image.Image:
+    """Trim dark tabletop margins around a bright receipt while preserving full receipts.
+
+    Inspects row and column grayscale averages so smartphone captures with dark desk
+    borders are tightly framed before computing relative price-column crop ratios.
+
+    Args:
+        img: Original uploaded or sample receipt PIL image.
+
+    Returns:
+        Cropped RGB image focused on the bright paper region, or original image if no
+        significant dark border is detected.
+    """
+    rgb = img.convert("RGB")
+    gray = ImageOps.grayscale(rgb)
+    width, height = gray.size
+    if width < 64 or height < 64:
+        return rgb
+
+    # Downsample slightly for fast pure-Python row/column luminance scanning
+    thumb_w = min(width, 200)
+    thumb_h = max(1, int(height * (thumb_w / width)))
+    small = gray.resize((thumb_w, thumb_h), Image.Resampling.BILINEAR)
+    pixels = small.load()
+
+    # Locate rows and columns containing enough bright paper pixels
+    bright_rows = [
+        y
+        for y in range(thumb_h)
+        if sum(1 for x in range(thumb_w) if pixels[x, y] >= DARK_BORDER_LUMA_THRESHOLD)
+        >= thumb_w * FOREGROUND_ACTIVE_FRACTION
+    ]
+    bright_cols = [
+        x
+        for x in range(thumb_w)
+        if sum(1 for y in range(thumb_h) if pixels[x, y] >= DARK_BORDER_LUMA_THRESHOLD)
+        >= thumb_h * FOREGROUND_ACTIVE_FRACTION
+    ]
+
+    if not bright_rows or not bright_cols:
+        return rgb
+
+    scale_x = width / thumb_w
+    scale_y = height / thumb_h
+    left = max(0, int(bright_cols[0] * scale_x) - FOREGROUND_TRIM_PADDING_PX)
+    right = min(width, int((bright_cols[-1] + 1) * scale_x) + FOREGROUND_TRIM_PADDING_PX)
+    top = max(0, int(bright_rows[0] * scale_y) - FOREGROUND_TRIM_PADDING_PX)
+    bottom = min(height, int((bright_rows[-1] + 1) * scale_y) + FOREGROUND_TRIM_PADDING_PX)
+
+    # Guard against over-cropping a low-key or inverted receipt
+    if (right - left) < width * FOREGROUND_MIN_SPAN_RATIO:
+        return rgb
+    if (bottom - top) < height * FOREGROUND_MIN_SPAN_RATIO:
+        return rgb
+
+    # Skip crop when borders are negligible (< 3% per side)
+    if left <= width * 0.03 and (width - right) <= width * 0.03:
+        if top <= height * 0.03 and (height - bottom) <= height * 0.03:
+            return rgb
+
+    return rgb.crop((left, top, right, bottom))
+
+
+def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
+    """Auto-trim dark borders, crop the right price strip, upscale, and sharpen strokes.
+
+    Args:
+        img: Original full receipt PIL image.
+
+    Returns:
+        Contrast-enhanced RGB image focused on the right-aligned price column.
+    """
+    framed = trim_receipt_foreground(img)
+    width, height = framed.size
+    crop_box = (
+        int(width * PRICE_COL_X_START_RATIO),
+        int(height * PRICE_COL_Y_START_RATIO),
+        int(width * PRICE_COL_X_END_RATIO),
+        int(height * PRICE_COL_Y_END_RATIO),
+    )
+    strip = framed.crop(crop_box)
+
+    gray = ImageOps.grayscale(strip)
+    auto = ImageOps.autocontrast(gray, cutoff=AUTOCONTRAST_CUTOFF_PERCENT)
+    scale = (
+        SMALL_STRIP_UPSCALE_FACTOR
+        if auto.width < SMALL_STRIP_WIDTH_THRESHOLD_PX
+        else LARGE_STRIP_UPSCALE_FACTOR
+    )
+
+    upscaled = auto.resize(
+        (int(auto.width * scale), int(auto.height * scale)),
+        Image.Resampling.LANCZOS,
+    )
+    sharpened = upscaled.filter(
+        ImageFilter.UnsharpMask(
+            radius=UNSHARP_RADIUS,
+            percent=UNSHARP_PERCENT,
+            threshold=UNSHARP_THRESHOLD,
+        )
+    )
+    boosted = ImageEnhance.Contrast(sharpened).enhance(CONTRAST_ENHANCE_FACTOR)
+    return boosted.convert("RGB")
+
+
+def enhance_full_receipt_shadow_free(img: Image.Image) -> Image.Image:
+    """Normalize uneven illumination and sharpen a full receipt for fallback Pass-2 re-reads.
+
+    Estimates slow background lighting via a wide Gaussian blur and divides out shadows
+    before upscaling and applying unsharp masking.
+
+    Args:
+        img: Original receipt PIL image.
+
+    Returns:
+        Shadow-normalized, sharpened RGB image of the full trimmed receipt.
+    """
+    framed = trim_receipt_foreground(img)
+    gray = ImageOps.grayscale(framed)
+
+    # Subtract low-frequency lighting gradient to flatten shadows and coffee stains
+    bg_blur = gray.filter(ImageFilter.GaussianBlur(radius=SHADOW_BLUR_RADIUS_PX))
+    diff = ImageChops.difference(bg_blur, gray)
+    normalized = ImageOps.invert(ImageOps.autocontrast(diff, cutoff=1))
+
+    width, height = normalized.size
+    if width < FULL_ENHANCE_MIN_WIDTH_PX:
+        scale = min(FULL_ENHANCE_UPSCALE_CAP, FULL_ENHANCE_MIN_WIDTH_PX / max(width, 1))
+        normalized = normalized.resize(
+            (int(width * scale), int(height * scale)),
+            Image.Resampling.LANCZOS,
+        )
+
+    sharpened = normalized.filter(
+        ImageFilter.UnsharpMask(
+            radius=UNSHARP_RADIUS,
+            percent=UNSHARP_PERCENT,
+            threshold=UNSHARP_THRESHOLD,
+        )
+    )
+    boosted = ImageEnhance.Contrast(sharpened).enhance(FULL_ENHANCE_CONTRAST)
+    return boosted.convert("RGB")

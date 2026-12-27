@@ -91,3 +91,17 @@ export async function requestSplit(payload) {
   });
   return parseJsonOrThrow(response, "Split API");
 }
+
+/**
+ * Aggregate multiple saved receipts and compute minimal Who-Pays-Whom transfer instructions.
+ * @param {Object} payload TripSettlementRequest holding receipt entries and payers.
+ * @returns {Promise<Object>} Payload matching FastAPI TripSettlementResponse.
+ */
+export async function requestTripSettlement(payload) {
+  const response = await fetch("/api/settle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(response, "Settle API");
+}

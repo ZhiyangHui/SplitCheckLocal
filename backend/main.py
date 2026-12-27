@@ -41,7 +41,10 @@ from backend.schemas import (
     SampleReceiptMeta,
     SplitRequest,
     SplitResponse,
+    TripSettlementRequest,
+    TripSettlementResponse,
 )
+from backend.settlement import compute_trip_settlement
 from backend.splitter import compute_split
 from backend.vision_client import analyze_receipt_image, check_visionpsy_health
 
@@ -250,5 +253,24 @@ async def split_receipt(req: SplitRequest) -> SplitResponse:
     """
     try:
         return compute_split(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/settle", response_model=TripSettlementResponse)
+async def settle_trip(req: TripSettlementRequest) -> TripSettlementResponse:
+    """Aggregate multiple receipts by currency and compute minimal Who-Pays-Whom transfers.
+
+    Args:
+        req: TripSettlementRequest with one or more receipt entries and payers.
+
+    Returns:
+        TripSettlementResponse with per-currency balances and transfer instructions.
+
+    Raises:
+        HTTPException: 400 if receipts list is empty or any payer is invalid.
+    """
+    try:
+        return compute_trip_settlement(req)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

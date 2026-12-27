@@ -133,5 +133,42 @@
       "discount": 0.0,
       "total": 94.46
     }
+  },
+  {
+    "id": "sample_04",
+    "title": "Obscured Price Ink Blot (Human Fallback Test, USD)",
+    "difficulty": "extreme",
+    "filename": "04_torn_missing_digit.png",
+    "description": "Opaque ink blot obscures an item price; verifies safe refusal to hallucinate.",
+    "expected": {
+      "merchant": "SUNSET CANTINA KITCHEN",
+      "currency": "USD",
+      "items": [
+        {
+          "name": "Avocado Street Nachos",
+          "quantity": 1,
+          "unit_price": 14.0,
+          "line_total": 14.0
+        },
+        {
+          "name": "Crispy Duck Tacos",
+          "quantity": 2,
+          "unit_price": 12.0,
+          "line_total": 24.0
+        },
+        {
+          "name": "Lime Agua Fresca",
+          "quantity": 1,
+          "unit_price": 6.0,
+          "line_total": 6.0
+        }
+      ],
+      "subtotal": 44.0,
+      "tax": 3.52,
+      "service_charge": 0.0,
+      "tip": 7.0,
+      "discount": 0.0,
+      "total": 54.52
+    }
   }
 ]

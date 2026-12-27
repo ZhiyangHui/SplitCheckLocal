@@ -1,6 +1,6 @@
 # SplitCheckLocal
 
-**100% Local, Privacy-First Group Receipt Auditor & Bill Splitter powered by QVAC VisionPsy2-850M.**
+**100% Local, Privacy-First Group Receipt Auditor, Multi-Receipt Ledger & Bill Splitter powered by QVAC VisionPsy2-850M.**
 
 > Built for the **VisionPsy Hackathon: Build Agents That See** - **Track 01: Everyday Apps**.
 
@@ -15,11 +15,12 @@ Splitting group restaurant or grocery receipts is an everyday headache, especial
    - `qty * unit_price == line_total`
    - `sum(line_totals) == subtotal`
    - `subtotal + tax + service_charge + tip - discount == total`
-3. **Pass 2 - Auto-Triggered 3x Zoomed Price-Column Re-Read & Cross-Pass Reconciliation (`backend/vision_client.py`)**:
-   - Whenever Pass 1 fails any math invariant or flags blurry/low-confidence regions, SplitCheckLocal crops the right-aligned price column, upscales 3x, applies autocontrast + unsharp masking, and asks **local VisionPsy2-850M** to re-read the numbers cleanly.
-   - Our deterministic reconciler compares **only** the disputed items where Pass 1 and Pass 2 disagreed and checks if a **unique** combination of actually observed VisionPsy2 values satisfies both subtotal and grand total invariants (zero invented digits).
-   - If ambiguity still remains, the UI flags the exact discrepancy and lets the user fix it inline with 1-click live re-audit.
-4. **Penny-Exact Group Bill Splitter (`backend/splitter.py`)**: Assign items to individual diners or shared groups, split tax/service/tip/discount proportionally or equally, reconcile rounding cents transparently, and copy a ready-to-send summary.
+3. **Pass 2A / 2B - Adaptive Foreground Auto-Trim, 3x Zoomed Price Strip & Shadow-Free Fallback (`backend/image_ops.py` + `backend/vision_client.py`)**:
+   - Auto-trims dark smartphone tabletop borders before cropping the right-aligned price strip 3x with autocontrast and sharpening, then asks **local VisionPsy2-850M** to re-read the column.
+   - Our deterministic cross-pass reconciler searches **only** disputed items between Pass 1 and Pass 2 for a **unique** combination of actually observed VisionPsy2 values satisfying every math invariant (zero invented digits).
+   - If math still fails (e.g., an opaque ink blot truly hides a digit, as in Sample 04), Pass 2B runs a shadow-normalized full-receipt fallback; if still unresolved, the UI refuses to guess, highlights the exact discrepancy, and lets the user fix it inline with 1-click re-audit.
+4. **Penny-Exact Group Splitter, Multi-Receipt Settlement & Offline Export (`backend/splitter.py`, `backend/settlement.py`, `frontend/export.js`)**:
+   - Assign items to diners, split tax/service/tip/discount proportionally or equally with penny-exact reconciliation, export a **HiDPI PNG split card** (native HTML5 Canvas) or **CSV**, and combine multiple outing receipts into a currency-isolated **"Who Pays Whom"** minimal transfer plan.
 
 ---
 
@@ -27,11 +28,12 @@ Splitting group restaurant or grocery receipts is an everyday headache, especial
 
 Full per-example screenshots, raw Pass-1 VisionPsy2 outputs, Pass-2 corrections, and failure analysis are in **[RESULTS.md](RESULTS.md)**.
 
-| Example | Difficulty | Pass-1 Exact Match | Pass-1 Math Audit | Pass-2 Triggered | Final Exact Match | Final Math Audit | Total Latency (Apple M5 Pro) |
-|---|---|---|---|---|---|---|---|
-| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | **~1.9 s** |
-| 2. Multi-Qty Dim Sum + 10% Service + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | **~1.9 s** |
-| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (4/5; `18.80` -> `18.00`) | FAIL (`-0.80`) | **Yes** | **PASS (5/5)** | **PASS** | **~2.7-3.0 s** |
+| Example | Difficulty | Pass-1 Result | Pass-2 Triggered | Final Outcome |
+|---|---|---|---|---|
+| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4 items) | No | **PASS (4/4)** (~2.0 s) |
+| 2. Multi-Qty Dim Sum + 10% Service + Discount (HKD) | `moderate` | PASS (4/4 items) | No | **PASS (4/4)** (~2.0 s) |
+| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (`18.80` -> `18.00`, `-0.80`) | **Yes (Pass 2A)** | **AUTO-HEALED PASS (5/5)** (~2.8 s) |
+| 4. Obscured Price Ink Blot Stress Test (USD) | `extreme` | PASS (3/3 via `@ 12.00` cue, flagged `low`) | **Yes (Pass 2A)** | **VERIFIED + HUMAN REVIEW FLAGGED** (~2.6 s) |
 
 ---
 
@@ -57,7 +59,7 @@ git clone https://github.com/ZhiyangHui/SplitCheckLocal.git
 cd SplitCheckLocal
 
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 
 # Download QVAC VisionPsy2-850M q8_0 + mmproj (~926 MB)
 .venv/bin/python scripts/download_model.py --quant q8_0
@@ -65,16 +67,19 @@ python3 -m venv .venv
 
 ### 3. Launch the Offline Web App (One Command)
 ```bash
-chmod +x scripts/start_visionpsy.sh scripts/run_app.sh
+chmod +x scripts/start_visionpsy.sh scripts/run_app.sh scripts/verify_all.sh
 ./scripts/run_app.sh
 ```
-Open **http://127.0.0.1:8000** in your browser. Click any of the 3 bundled sample receipts or drag-and-drop your own receipt photo.
+Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt or drop your own receipt photo.
 
-### 4. Reproduce the Automated Track 01 Evaluation (`RESULTS.md`)
-With `./scripts/start_visionpsy.sh` running in terminal 1, run:
+### 4. Run Offline Tests & Full Track 01 Evaluation
 ```bash
-.venv/bin/python scripts/generate_samples.py   # optional: regenerate deterministic synthetic samples
-.venv/bin/python -m eval.run_eval              # runs all 3 samples and regenerates RESULTS.md
+# Offline verification gate (syntax, imports, pytest unit/API tests, JS syntax, README/English check)
+./scripts/verify_all.sh
+
+# Live VisionPsy2 evaluation (requires ./scripts/start_visionpsy.sh running on port 8081)
+.venv/bin/python scripts/generate_samples.py
+.venv/bin/python -m eval.run_eval
 ```
 
 ---
@@ -83,28 +88,29 @@ With `./scripts/start_visionpsy.sh` running in terminal 1, run:
 
 | Path | Role |
 |---|---|
-| `backend/config.py` | Centralized repo-relative paths, named numerical constants, and frozen `AppSettings` |
-| `backend/schemas.py` | Pydantic request/response models and field validation conventions |
-| `backend/vision_client.py` | Local VisionPsy2-850M client (Pass-1 extraction + Pass-2 3x zoomed crop reconciler) |
-| `backend/math_audit.py` | Deterministic math-invariant verifier (line multiplication, subtotal, grand total) |
-| `backend/splitter.py` | Penny-exact group bill splitter with proportional/equal extras distribution |
-| `backend/main.py` | FastAPI endpoints + static frontend/sample server |
-| `frontend/index.html` | Semantic offline HTML shell |
-| `frontend/styles.css` | Theme CSS custom properties and responsive layout |
-| `frontend/api.js` | Centralized HTTP client targeting relative `/api/...` routes |
-| `frontend/app.js` | UI controller for receipt analysis, Pass-2 inspection, inline edits, and splitting |
-| `eval/run_eval.py` | Reproducible benchmark script that writes `RESULTS.md` and `eval/eval_results.json` |
-| `samples/` | Three reproducible fictional benchmark receipts + `ground_truth.json` |
-| `scripts/` | Model downloader, sample generator, `llama-server` launcher, and one-command `run_app.sh` |
+| `backend/config.py` | Repo-relative paths, named numerical constants, and frozen `AppSettings` |
+| `backend/image_ops.py` | Foreground tabletop auto-trimming, 3x price-column crop, and shadow normalization |
+| `backend/schemas.py` | Pydantic models for receipt parsing, auditing, splitting, and trip settlement |
+| `backend/vision_client.py` | Local VisionPsy2-850M client and cross-pass multi-view reconciler |
+| `backend/math_audit.py` | Deterministic arithmetic verifier (line qty, subtotal, grand total, confidence) |
+| `backend/splitter.py` | Penny-exact single-receipt bill splitter |
+| `backend/settlement.py` | Multi-receipt trip ledger and currency-isolated minimum-transfer settler |
+| `backend/main.py` | FastAPI API and zero-build static frontend host |
+| `frontend/` | Offline HTML/CSS/JS UI (`index.html`, `styles.css`, `api.js`, `export.js`, `app.js`) |
+| `eval/run_eval.py` | Reproducible benchmark script writing `RESULTS.md` and `eval/eval_results.json` |
+| `tests/` | Offline `pytest` unit and FastAPI `TestClient` integration tests |
+| `samples/` | Four fictional benchmark receipts (`01`–`04`) and `ground_truth.json` |
+| `scripts/` | Model download, sample generation, app launcher, and `verify_all.sh` gate |
+| `docs/DEMO_SCRIPT.md` | 110-second demo storyboard and DoraHacks submission form draft |
 
 ---
 
 ## Pre-Hackathon Prototype vs. Hackathon Week (Jan 11-17, 2027) Plan
 
-Per VisionPsy Hackathon guidelines on early prototyping, we transparently track what was prototyped early vs. what will be built during Hackathon Week:
+Per VisionPsy Hackathon guidelines on early prototyping, we transparently track pre-hackathon work vs. Hackathon Week deliverables:
 
-- **Pre-Hackathon Prototype (Dec 2026):** Local `VisionPsy2-850M` inference harness (`llama.cpp` Metal), 3 synthetic benchmark receipts, deterministic math auditor, Multi-View Pass-2 zoomed price-column reconciler, and modular offline web UI.
-- **Planned Hackathon Week Improvements (Jan 11-17, 2027):**
-  - Adaptive row-level bounding/strip cropping for skewed and multi-column real-world mobile photos
-  - Real-world multi-receipt test set (including bilingual receipts and handwritten tips) & community tester feedback for the Community Reach Award
-  - Exportable share cards (image/CSV/chat summary) and final <=2-minute public demo video
+- **Pre-Hackathon Build (Dec 2026):** Local `VisionPsy2-850M` inference harness, adaptive foreground auto-trim and Pass-2A/2B reconciler, deterministic math auditor, multi-receipt Who-Pays-Whom settlement engine, offline PNG/CSV export UI, 4 synthetic benchmark receipts, and `pytest` suite.
+- **Planned Hackathon Week Additions (Jan 11-17, 2027):**
+  - Real-world smartphone receipt field testing (including bilingual HK dining receipts and handwritten tips)
+  - Community tester outreach, documented user feedback, and targeted fixes for the Community Reach Award
+  - Final <=2-minute public demo video and DoraHacks Build submission

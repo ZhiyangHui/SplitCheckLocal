@@ -177,7 +177,7 @@ main {
 
 .samples-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   gap: 10px;
 }
 
@@ -228,6 +228,10 @@ main {
 
 .tag-tricky {
   color: #fbbf24;
+}
+
+.tag-extreme {
+  color: #f87171;
 }
 
 .sample-name {
@@ -725,4 +729,118 @@ pre {
   font-size: 11px;
   color: #93c5fd;
   margin-top: 3px;
+}
+
+.paid-by-label {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.trip-receipts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.trip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.trip-pill button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 15px;
+  padding: 0;
+  line-height: 1;
+}
+
+.trip-pill button:hover {
+  color: var(--red);
+}
+
+.trip-settlement-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.currency-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.currency-box h4 {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  color: var(--blue);
+}
+
+.balances-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.bal-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-family: var(--mono);
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: #0d121a;
+}
+
+.bal-pos {
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #86efac;
+}
+
+.bal-neg {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.transfer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #0d121a;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  font-size: 13px;
+}
+
+.transfer-amt {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: #86efac;
 }
