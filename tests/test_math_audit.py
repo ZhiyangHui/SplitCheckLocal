@@ -113,3 +113,26 @@ def test_discrepancy_hints_detect_single_digit_ocr_confusion() -> None:
     report = audit_receipt(receipt)
     assert report.passed is False
     assert any("Spicy Ramen" in hint and "0->8" in hint for hint in report.discrepancy_hints)
+
+
+def test_post_discount_net_subtotal_passes_audit() -> None:
+    """Receipts printing post-discount Net Total as subtotal must pass without false error."""
+    receipt = ParsedReceipt(
+        merchant="Jakarta Cafe",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Tea", quantity=1, unit_price=29090, line_total=29090),
+            ReceiptItem(
+                id="item_2", name="Sliders", quantity=1, unit_price=113636, line_total=113636
+            ),
+            ReceiptItem(id="item_3", name="Bowl", quantity=1, unit_price=86363, line_total=86363),
+        ],
+        subtotal=194726,
+        discount=34363,
+        service_charge=9736,
+        tax=20446,
+        total=224908,
+    )
+    report = audit_receipt(receipt)
+    assert report.passed is True
+    assert report.computed_grand_total == 224908.0

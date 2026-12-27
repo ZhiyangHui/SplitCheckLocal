@@ -10,11 +10,11 @@ immediately see zero cloud calls.
 
 | Time | On Screen | Narration Points |
 |---|---|---|
-| `0:00 - 0:15` | SplitCheckLocal UI at `http://127.0.0.1:8000` showing green `VisionPsy2-850M Local Ready` and `100% Offline` pills. | Introduce the everyday problem: splitting restaurant bills without uploading private receipts to cloud APIs or letting blurry digits silently break totals. |
-| `0:15 - 0:35` | Click **Sample 02 (HKD Dim Sum + 10% Service Charge + Discount)** (~2 s). Show exact items, green `Math-Invariant Audit Passed` formula bar, toggle diners on items, click **+ Add to Trip Ledger** (`Paid By: Alice`). | Show fast ~2-second local VisionPsy2-850M extraction handling multi-quantity rows, service charges, and negative discounts accurately. |
-| `0:35 - 1:05` | Click **Sample 03 (Blurry, Tilted & Coffee-Stained Thermal Receipt)** (~3 s). Highlight the blue **Auto-Healed** banner, the left-hand **Pass-2 3x Zoomed Price Strip**, and the raw trace (`18.00 -> 18.80`). Click **+ Add to Trip Ledger** (`Paid By: Bob`). | Show the tricky case: Pass 1 misread `18.80` as `18.00`, deterministic math caught `-0.80`, Pass 2 cropped and upscaled the price column 3x locally, and cross-pass math reconciliation uniquely recovered `18.80` with zero invented digits. |
-| `1:05 - 1:30` | Click **Sample 04 (Obscured Price Ink Blot)**. Show that VisionPsy2 infers `24.00` from `2x @ 12.00` yet flags `Crispy Duck Tacos` as `Low Conf`, triggering the red **Human Verification Needed** banner and row highlight. Confirm the price inline, watch it turn green, and click **Download PNG Card**. | Show safety on obscured receipts: even when arithmetic balances, low visual confidence still requires explicit 1-click human confirmation before exporting an offline PNG card. |
-| `1:30 - 1:50` | Scroll to **Section 5: Multi-Receipt Trip Ledger & Who-Pays-Whom Settlement** showing isolated USD/HKD minimal transfer cards, then flash terminal running `./scripts/verify_all.sh`. | Wrap up with multi-receipt minimal transfers and 1-command reproducibility (`./scripts/run_app.sh` and `./scripts/verify_all.sh`). |
+| `0:00 - 0:15` | SplitCheckLocal UI at `http://127.0.0.1:8000` showing green `VisionPsy2-850M Local Ready`, `100% Offline · Zero Cloud Uploads`, and English/Chinese toggle. | Introduce the everyday problem: splitting group dining bills offline without uploading personal receipts to cloud APIs or letting blurry OCR digits silently break totals. |
+| `0:15 - 0:40` | Click **Sample 05 (Real Photo: Swiss Mountain Restaurant, CHF)** (~2.4 s). Show desk auto-trim, primary currency `CHF` (ignoring EUR reference), blue **Auto-Healed** tax-inclusive banner (`tax: 3.85 -> 0.00`), toggle **Blur Footer**, and click **Download Proof + Receipt** to show the combined redacted-receipt + split card PNG. | Show real-world photo handling: local VisionPsy2 reads a real thermal receipt on a wooden desk, deterministic tax-inclusive auditing prevents double-charging 7.6% MwSt, and one click exports a redacted side-by-side proof image for group chat. |
+| `0:40 - 1:05` | Click **Sample 03 (Blurry, Tilted & Coffee-Stained Thermal Receipt)** (~3.0 s). Highlight the blue **Auto-Healed** banner, left-hand **Pass-2 3x Zoomed Price Strip**, and `18.00 -> 18.80` diff. Click **+ Add to Trip Ledger** (`Paid By: Alice`). | Show the multi-view self-healing loop: Pass 1 misread `18.80` as `18.00`, math invariants caught `-0.80`, Pass 2 cropped and upscaled the price strip 3x locally, and cross-pass reconciliation uniquely recovered `18.80` with zero invented digits. |
+| `1:05 - 1:30` | Click **Sample 04 (Obscured Dual-Price Ink Blot)**. Show VisionPsy2 honestly outputting `"black oval"` / `"unknown"`, red **Human Verification Needed** banner (`-30.00` gap), edit the obscured prices inline (or click **Reset to AI**), and verify instant green audit. | Show safe refusal to hallucinate: when two adjacent prices are genuinely illegible, neither Pass 1 nor Pass 2 invents numbers; the UI blocks silent errors and guides instant inline confirmation. |
+| `1:30 - 1:50` | Load **Sample 01 (USD)** (`Paid By: Bob`) -> **+ Add to Trip Ledger**, scroll to **Section 5: Who-Pays-Whom Settlement** showing minimal transfers, then flash terminal running `./scripts/verify_all.sh` (all offline tests + gates passing). | Wrap up with multi-receipt currency-isolated minimal transfers, 9/10 unseen real-receipt blind pass rate (0% silent errors), and 1-command reproducibility (`./scripts/run_app.sh`). |
 
 ---
 
@@ -26,17 +26,17 @@ immediately see zero cloud calls.
 - **Decoding Settings:** `--jinja --chat-template-kwargs '{"enable_thinking":false}' --image-min-tokens 64 --image-max-tokens 16384`, greedy decoding (`temperature=0.0`, `repeat_penalty=1.0`), image placed before text in every request.
 
 ### Question 2: Where to Find Your Results
-- Full Track 01 evaluation table, embedded receipt images, expected vs. raw Pass-1 VisionPsy2 outputs, Pass-2 corrections, and failure analysis are in `RESULTS.md` at the repository root (machine-readable traces in `eval/eval_results.json`).
-- Reproduce via `./scripts/start_visionpsy.sh` and `.venv/bin/python -m eval.run_eval`, plus offline unit/API tests via `./scripts/verify_all.sh`.
+- Full Track 01 7-receipt evaluation table (4 controlled synthetic cases + 3 CC-licensed real-world photos), embedded receipt images, expected vs. raw Pass-1 VisionPsy2 outputs, Pass-2 corrections, and failure analysis are in `RESULTS.md` at the repository root (machine-readable traces in `eval/eval_results.json`), plus our 10-receipt held-out `CORD-v2` validation summary in `README.md`.
+- Reproduce via `./scripts/start_visionpsy.sh` and `.venv/bin/python -m eval.run_eval`, plus offline unit/API tests via `./scripts/verify_all.sh` (also automated in GitHub Actions CI).
 
 ### Question 3: One Difficult Case You'd Like Research to Improve
-- **Case:** `samples/03_blurry_stained.png` (faded thermal paper, coffee-ring stain across right-aligned prices, diagonal crease shadow, camera tilt, and Gaussian blur).
-- **Finding:** On the full blurry receipt, `VisionPsy2-850M` misread `18.80` as `18.00` while still marking `confidence: "high"`. Cropping and upscaling the price column 3x recovered `18.80` in ~0.7 s, though unsharp masking near the coffee stain shifted `3.50` to `3.90` (resolved via our cross-pass math reconciler).
-- **Request:** Lightweight native bounding-box grounding for key-value cells and better-calibrated per-field visual confidence scores on degraded documents so edge apps can re-read only the exact uncertain cell without full-strip heuristics.
+- **Case:** `samples/03_blurry_stained.png` (faded thermal paper, coffee-ring stain across right-aligned prices, diagonal crease shadow, camera tilt, and blur), corroborated across 13 real-world `CORD-v2` and Wikimedia restaurant receipts.
+- **Finding:** On degraded receipts, `VisionPsy2-850M` shows three recurring patterns: (1) overconfident single-digit blur errors (`18.80 -> 18.00` and `38,000 -> 30,000` still tagged `confidence: "high"`), (2) doubling already-extended prices on multi-quantity lines (`2 TEA 46,000 -> 92,000`), and (3) mixed thousands-separator scales (`113.636` vs `224908`) within the same receipt.
+- **Request:** Lightweight native bounding-box grounding for key-value cells, better-calibrated per-field visual uncertainty on degraded text, and broader training coverage of international thousands-separator and multi-quantity receipt formats.
 
 ---
 
 ## Community Reach Award Checklist (Jan 11-17, 2027)
-1. Share the public GitHub repo with 2-3 classmates or friends and ask them to run `./scripts/run_app.sh` with a real café/dinner receipt photo.
+1. Share the public GitHub repo with 2-3 classmates or friends and ask them to run `./scripts/run_app.sh` with a real cafe/dinner receipt photo.
 2. Collect concrete feedback publicly (e.g., GitHub Issue comment, X/LinkedIn reply, or Discord thread) noting what worked or broke on real smartphone photos.
 3. Implement at least one improvement based on their feedback during Jan 11-17 and summarize what you learned in the Community Reach submission field.

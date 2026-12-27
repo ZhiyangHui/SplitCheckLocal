@@ -38,7 +38,7 @@
 
       <div class="source-bar">
         <div id="samplesGrid" class="samples-grid"></div>
-        <label id="uploadBox" class="upload-box">
+        <label id="uploadBox" class="upload-box" tabindex="0" aria-label="Upload receipt photo">
           <input id="fileInput" type="file" accept="image/*,.heic,.heif" style="display: none;" />
           <strong data-i18n="uploadStrong">Drop a receipt photo here or click to upload</strong>
           <span data-i18n="uploadHint">PNG / JPG / WEBP / HEIC (iPhone) · Processed locally on your device</span>
@@ -46,11 +46,11 @@
       </div>
     </section>
 
-    <section id="errorBanner" class="card error-banner" style="display: none;"></section>
+    <section id="errorBanner" class="card error-banner" role="alert" style="display: none;"></section>
 
     <section id="emptyState" class="card loading-banner"></section>
 
-    <section id="loadingState" class="card loading-banner" style="display: none;">
+    <section id="loadingState" class="card loading-banner" aria-live="polite" style="display: none;">
       <span class="spinner"></span>
       <span id="loadingText"></span>
     </section>

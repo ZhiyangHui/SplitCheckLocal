@@ -21,6 +21,7 @@ from backend.config import (
     GREEDY_TEMPERATURE,
     HEALTH_CHECK_TIMEOUT_SECONDS,
     LLAMA_SERVER_MODEL_ALIAS,
+    MAX_CONCURRENT_INFERENCES,
     PASS1_MAX_TOKENS,
     PASS2_MAX_TOKENS,
     AppSettings,
@@ -55,6 +56,19 @@ from backend.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Per-event-loop semaphore serializing GPU inference calls against local llama-server
+_LOOP_SEMAPHORES: dict[int, asyncio.Semaphore] = {}
+
+
+def _get_inference_semaphore() -> asyncio.Semaphore:
+    """Return a concurrency semaphore bound to the active asyncio event loop."""
+    loop_id = id(asyncio.get_running_loop())
+    sem = _LOOP_SEMAPHORES.get(loop_id)
+    if sem is None:
+        sem = asyncio.Semaphore(MAX_CONCURRENT_INFERENCES)
+        _LOOP_SEMAPHORES[loop_id] = sem
+    return sem
 
 # Pass-1 extraction prompt sent after the full receipt image
 PASS1_PROMPT = (
@@ -168,10 +182,11 @@ async def _call_visionpsy(
     }
 
     t_start = time.perf_counter()
-    response = await client.post(
-        f"{settings.visionpsy_base_url}/v1/chat/completions",
-        json=payload,
-    )
+    async with _get_inference_semaphore():
+        response = await client.post(
+            f"{settings.visionpsy_base_url}/v1/chat/completions",
+            json=payload,
+        )
     response.raise_for_status()
     body = response.json()
 

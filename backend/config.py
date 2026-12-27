@@ -19,7 +19,10 @@ EVAL_DIR = REPO_ROOT / "eval"
 
 # Application metadata
 APP_NAME = "SplitCheckLocal"
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
+
+# Local single-GPU inference concurrency limit to keep llama-server responsive
+MAX_CONCURRENT_INFERENCES = 1
 
 # Upload guardrails and smartphone capture normalization bounds
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024

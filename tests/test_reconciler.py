@@ -326,3 +326,33 @@ def test_reconciler_corrects_phantom_subtotal_on_no_subtotal_receipt() -> None:
     assert solved is not None
     assert step.action == "corrected_phantom_subtotal"
     assert solved.subtotal == 80500.0
+
+
+def test_parse_price_array_and_to_float_handle_thousands_dot_notation() -> None:
+    """3-digit thousands dots (113.636, 15.660) must parse as integers, keeping 2-digit decimals."""
+    nums = _parse_price_array("[76.500, 82.500, 56.000, 46.000, 261.000, 15.660, 27.666]")
+    assert nums == [76500.0, 82500.0, 56000.0, 46000.0, 261000.0, 15660.0, 27666.0]
+
+    # Standard 2-decimal USD/CHF prices must remain fractional
+    usd = _parse_price_array("[18.80, 17.50, 9.00, 54.50]")
+    assert usd == [18.8, 17.5, 9.0, 54.5]
+
+
+def test_reconciler_aligns_pass2_when_pass2_is_1000x_smaller() -> None:
+    """Bidirectional 1000x scale alignment must handle Pass-2 readings scaled down by 1000."""
+    raw = ParsedReceipt(
+        merchant="Dining",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Dish A", quantity=1, unit_price=30000, line_total=30000),
+            ReceiptItem(id="item_2", name="Dish B", quantity=1, unit_price=55000, line_total=55000),
+        ],
+        subtotal=93000,
+        total=93000,
+    )
+    # Pass 2 returns thousands-divided values recovering 38.0 -> 38000
+    solved, step = _reconcile_multiview_prices(raw, [38.0, 55.0, 93.0])
+
+    assert solved is not None
+    assert step.action == "unique_math_verified_correction"
+    assert solved.items[0].line_total == 38000.0

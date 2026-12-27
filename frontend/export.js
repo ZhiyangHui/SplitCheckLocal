@@ -30,15 +30,38 @@ function triggerDownload(blob, filename) {
 }
 
 /**
- * Sanitize merchant names into clean lowercase filename slugs.
+ * Sanitize merchant names into clean filename slugs while preserving CJK/Unicode names.
  * @param {string} raw Merchant name string.
  * @returns {string} Filesystem-safe slug.
  */
 function toSlug(raw) {
-  return String(raw || "receipt")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "receipt";
+  return (
+    String(raw || "receipt")
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "receipt"
+  );
+}
+
+/**
+ * Truncate text with an ellipsis so Canvas labels never collide with right-aligned values.
+ * @param {CanvasRenderingContext2D} ctx Active 2D canvas context with font already set.
+ * @param {string} text Candidate string to draw.
+ * @param {number} maxWidth Maximum allowed horizontal width in CSS pixels.
+ * @returns {string} Original or cleanly ellipsized text guaranteed to fit within maxWidth.
+ */
+function fitText(ctx, text, maxWidth) {
+  const str = String(text || "");
+  if (ctx.measureText(str).width <= maxWidth) {
+    return str;
+  }
+  let cut = str;
+  while (cut.length > 2 && ctx.measureText(`${cut}...`).width > maxWidth) {
+    cut = cut.slice(0, -1);
+  }
+  return `${cut}...`;
 }
 
 /**
@@ -84,18 +107,21 @@ function drawSplitPanel(ctx, offsetX, panelW, receipt, splitData, auditPassed, l
   const leftX = offsetX + CARD_PADDING_PX;
   const innerW = panelW - CARD_PADDING_PX * 2;
 
-  ctx.fillStyle = "#e8eef6";
-  ctx.font = `700 22px ${SANS_FONT}`;
-  ctx.fillText(receipt.merchant || "SplitCheckLocal", leftX, 62);
-
-  ctx.fillStyle = "#8fa1b8";
-  ctx.font = `500 13px ${SANS_FONT}`;
-  ctx.fillText(t(lang, "cardSubtitle"), leftX, 86);
-
   const badgeText = auditPassed ? t(lang, "cardVerified") : t(lang, "cardReview");
   ctx.font = `700 12px ${SANS_FONT}`;
   const pillW = Math.max(124, Math.ceil(ctx.measureText(badgeText).width) + 34);
   const pillX = offsetX + panelW - CARD_PADDING_PX - pillW;
+
+  ctx.fillStyle = "#e8eef6";
+  ctx.font = `700 22px ${SANS_FONT}`;
+  const maxTitleW = Math.max(160, pillX - leftX - 16);
+  ctx.fillText(fitText(ctx, receipt.merchant || "SplitCheckLocal", maxTitleW), leftX, 62);
+
+  ctx.fillStyle = "#8fa1b8";
+  ctx.font = `500 13px ${SANS_FONT}`;
+  ctx.fillText(fitText(ctx, t(lang, "cardSubtitle"), maxTitleW), leftX, 86);
+
+  ctx.font = `700 12px ${SANS_FONT}`;
   ctx.fillStyle = auditPassed ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.18)";
   ctx.beginPath();
   ctx.roundRect(pillX, 40, pillW, 30, 15);
@@ -134,9 +160,14 @@ function drawSplitPanel(ctx, offsetX, panelW, receipt, splitData, auditPassed, l
     ctx.fill();
     ctx.stroke();
 
+    const amountText = `${splitData.currency} ${share.total_owed.toFixed(2)}`;
+    ctx.font = "700 18px ui-monospace, Menlo, monospace";
+    const amountW = ctx.measureText(amountText).width;
+    const maxRowTextW = Math.max(160, innerW - amountW - 48);
+
     ctx.fillStyle = "#e8eef6";
     ctx.font = `700 16px ${SANS_FONT}`;
-    ctx.fillText(share.diner, leftX + 16, cursorY + 26);
+    ctx.fillText(fitText(ctx, share.diner, maxRowTextW), leftX + 16, cursorY + 26);
 
     const detail =
       `${t(lang, "shareMetaItems")} ${share.items_subtotal.toFixed(2)} · ` +
@@ -148,12 +179,10 @@ function drawSplitPanel(ctx, offsetX, panelW, receipt, splitData, auditPassed, l
         : "");
     ctx.fillStyle = "#8fa1b8";
     ctx.font = `400 12px ${SANS_FONT}`;
-    ctx.fillText(detail, leftX + 16, cursorY + 48);
+    ctx.fillText(fitText(ctx, detail, maxRowTextW), leftX + 16, cursorY + 48);
 
-    const amountText = `${splitData.currency} ${share.total_owed.toFixed(2)}`;
     ctx.fillStyle = "#86efac";
     ctx.font = "700 18px ui-monospace, Menlo, monospace";
-    const amountW = ctx.measureText(amountText).width;
     ctx.fillText(amountText, leftX + innerW - 16 - amountW, cursorY + 38);
 
     cursorY += 74;
@@ -162,11 +191,7 @@ function drawSplitPanel(ctx, offsetX, panelW, receipt, splitData, auditPassed, l
   if (footerNote) {
     ctx.fillStyle = Number(splitData.unbalanced_delta || 0) !== 0 ? "#fbbf24" : "#8fa1b8";
     ctx.font = `400 11.5px ${SANS_FONT}`;
-    let clipped = footerNote;
-    while (clipped.length > 8 && ctx.measureText(clipped).width > innerW) {
-      clipped = `${clipped.slice(0, -4)}...`;
-    }
-    ctx.fillText(clipped, leftX, cursorY + 14);
+    ctx.fillText(fitText(ctx, footerNote, innerW), leftX, cursorY + 14);
   }
 }
 
@@ -343,7 +368,10 @@ export function downloadSplitCsv(receipt, splitData) {
     );
   });
 
-  const blob = new Blob([rows.join("\n") + "\n"], { type: "text/csv;charset=utf-8;" });
+  // Prepend UTF-8 BOM so Microsoft Excel opens CJK dish and diner names cleanly
+  const blob = new Blob(["\uFEFF" + rows.join("\n") + "\n"], {
+    type: "text/csv;charset=utf-8;",
+  });
   triggerDownload(blob, `splitcheck-${toSlug(receipt.merchant)}.csv`);
 }
 

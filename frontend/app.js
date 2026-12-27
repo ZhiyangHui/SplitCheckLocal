@@ -1209,6 +1209,13 @@ function bindExportAndUploadEvents() {
       runUploadedAnalysis(event.dataTransfer.files[0]);
     }
   });
+
+  uploadBox.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
 }
 
 bindReceiptControls();

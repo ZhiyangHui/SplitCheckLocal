@@ -367,20 +367,28 @@ async def main() -> None:
             "",
             "## One Difficult Case We'd Like QVAC Research to Improve",
             (
-                "- **Case:** `samples/03_blurry_stained.png` (faded thermal ink, coffee-ring "
-                "stain over right-aligned prices, diagonal crease shadow, camera tilt, and blur)."
+                "- **Primary Case:** `samples/03_blurry_stained.png` (faded thermal ink, "
+                "coffee-ring stain over right-aligned prices, diagonal crease shadow, tilt, "
+                "and blur), corroborated across 13 additional real-world `CORD-v2` and "
+                "Wikimedia restaurant receipts."
             ),
             (
-                "- **Observation:** On the full blurry receipt, `VisionPsy2-850M` misread "
-                "`18.80` as `18.00` while still tagging `confidence: \"high\"`. Cropping and "
-                "upscaling the right-hand price column 3x recovered `18.80` in ~0.7 s, though "
-                "sharpening the coffee stain slightly perturbed `3.50` to `3.90` (resolved "
-                "cleanly via cross-pass math reconciliation)."
+                "- **Empirical Findings on `VisionPsy2-850M`:** "
+                "(1) *Overconfident single-digit blur errors:* misreads `18.80` as `18.00` "
+                "(and `38,000` as `30,000` on real `CORD-v2` photos) while still reporting "
+                "`confidence: \"high\"`; 3x zoomed price-strip re-reads recover the exact "
+                "digit in ~0.4-0.7 s. "
+                "(2) *Multi-quantity extended-price doubling:* on real receipts where a "
+                "multi-qty row prints only one right-aligned extended total "
+                "(e.g., `2 TEA 46,000`), Pass 1 frequently doubles it to `92,000`. "
+                "(3) *Thousands-separator ambiguity:* real IDR/EU receipts using `,` or `.` "
+                "for 3-digit grouping occasionally mix whole-integer totals with /1000 item prices."
             ),
             (
                 "- **Research Request:** Native lightweight **bounding-box grounding** for "
-                "key-value cells and better-calibrated **per-field visual uncertainty** on "
-                "degraded documents would let edge apps re-read only the exact ambiguous cell."
+                "key-value cells, better-calibrated **per-field visual uncertainty** on "
+                "degraded documents, and stronger training coverage of international "
+                "multi-quantity/thousands-separator receipt layouts."
             ),
             "",
         ]

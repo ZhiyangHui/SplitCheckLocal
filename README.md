@@ -1,5 +1,7 @@
 # SplitCheckLocal
 
+[![Offline Quality Gate](https://github.com/ZhiyangHui/SplitCheckLocal/actions/workflows/ci.yml/badge.svg)](https://github.com/ZhiyangHui/SplitCheckLocal/actions/workflows/ci.yml)
+
 **100% Local, Privacy-First Group Receipt Auditor, Multi-Receipt Ledger & Bill Splitter powered by QVAC VisionPsy2-850M.**
 
 > Built for the **VisionPsy Hackathon: Build Agents That See** - **Track 01: Everyday Apps**.
@@ -42,7 +44,7 @@ Full per-example screenshots, raw Pass-1 VisionPsy2 outputs, Pass-2 corrections,
 
 > **Real-World Open-Licensed Benchmark Attributions:** Sample 05 (`05_real_swiss_vat.jpg`) is from Wikimedia Commons (`File:ReceiptSwiss.jpg`, CC BY-SA 3.0); Samples 06 & 07 (`06_real_crumpled_cord.jpg`, `07_real_pb1_tax_cord.jpg`) are pre-redacted real receipts from Naver CLOVA `CORD-v2` (CC-BY-4.0).
 >
-> **Held-Out Generalization Check (`CORD-v2` validation split, 10 unseen real receipts):** **8/10 exact math pass** (4 auto-healed via multi-view/math reconciliation), **2/10 safely flagged for human review**, **0/10 silent split errors (0% silent error rate)**.
+> **Held-Out Generalization Check (`CORD-v2` validation split, 10 unseen real receipts):** **9/10 exact math pass** (6 auto-healed via multi-view/math reconciliation), **1/10 safely flagged for human review**, **0/10 silent split errors (0% silent error rate)**.
 
 ---
 
@@ -123,8 +125,8 @@ Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt
 
 Per VisionPsy Hackathon guidelines on early prototyping, we transparently track pre-hackathon work vs. Hackathon Week deliverables:
 
-- **Pre-Hackathon Build (Dec 2026):** Local `VisionPsy2-850M` inference harness, adaptive foreground auto-trim and Pass-2A/2B reconciler, deterministic math auditor, multi-receipt Who-Pays-Whom settlement engine, offline PNG/CSV export UI, 4 synthetic benchmark receipts, and `pytest` suite.
+- **Pre-Hackathon Build (Dec 2026):** Local `VisionPsy2-850M` pooled inference harness with GPU concurrency guard, ink-density adaptive price-column framing, pure-Python `reconciler.py` (tax-inclusive, multi-qty extended price, thousands-dot/comma, and Pass-2A/2B footer charge recovery), multi-receipt Who-Pays-Whom settlement engine, bilingual EN/ZH UI with combined redacted-receipt proof PNG & BOM-safe CSV export, 7 bundled benchmarks (4 synthetic + 3 CC-licensed real photos), 10-receipt unseen `CORD-v2` blind test, GitHub Actions CI, and `pytest` suite.
 - **Planned Hackathon Week Additions (Jan 11-17, 2027):**
-  - Real-world smartphone receipt field testing (including bilingual HK dining receipts and handwritten tips)
+  - Fresh personal smartphone receipt field testing (including bilingual HK dining receipts and handwritten tips)
   - Community tester outreach, documented user feedback, and targeted fixes for the Community Reach Award
   - Final <=2-minute public demo video and DoraHacks Build submission

@@ -56,6 +56,8 @@ CURRENCY_ALIASES: dict[str, str] = {
 
 _UNQUOTED_THOUSANDS_RE = re.compile(r"(:\s*-?\d+),(\d{3})(?=\s*(?:[,}\]]|\r?\n))")
 _THOUSANDS_GROUP_RE = re.compile(r"(\d),(\d{3})(?!\d)")
+_THOUSANDS_DOT_RE = re.compile(r"^-?\d{1,3}(?:\.\d{3})+$")
+_THOUSANDS_DOT_INLINE_RE = re.compile(r"(?<![\d.])(-?\d{1,3}(?:\.\d{3})+)(?![\d.])")
 _EUROPEAN_DECIMAL_RE = re.compile(r"(\d),(\d{2})(?!\d)")
 _QTY_PREFIX_RE = re.compile(r"^\s*\d+\s*[xX\u00d7]\s*")
 _DISCOUNT_LINE_RE = re.compile(
@@ -153,6 +155,9 @@ def to_float(val: Any, default: float | None = 0.0) -> float | None:
     text = _EUROPEAN_DECIMAL_RE.sub(r"\1.\2", text)
 
     cleaned = re.sub(r"[^0-9.\-]", "", text)
+    # Collapse 3-digit thousands-dot grouping (e.g. '113.636' or '29.090' -> integer)
+    if _THOUSANDS_DOT_RE.match(cleaned):
+        cleaned = cleaned.replace(".", "")
     if not cleaned or cleaned in {"-", ".", "-."}:
         return default
 
@@ -181,10 +186,14 @@ def parse_price_array(raw_text: str) -> list[float]:
     if arr_start != -1 and arr_end > arr_start:
         segment = segment[arr_start : arr_end + 1]
 
-    # Collapse thousands commas (38,000 -> 38000) and tight European decimals (12,50 -> 12.50)
+    # Collapse thousands commas (38,000), thousands dots (15.660), and EU decimals (12,50)
     sanitized = segment
     while _THOUSANDS_GROUP_RE.search(sanitized):
         sanitized = _THOUSANDS_GROUP_RE.sub(r"\1\2", sanitized)
+    sanitized = _THOUSANDS_DOT_INLINE_RE.sub(
+        lambda m: m.group(1).replace(".", ""),
+        sanitized,
+    )
     sanitized = _EUROPEAN_DECIMAL_RE.sub(r"\1.\2", sanitized)
 
     try:
@@ -363,14 +372,14 @@ def _detect_pass2_divisor(
     raw_receipt: ParsedReceipt,
     pass2_item_prices: list[float],
 ) -> float:
-    """Detect whether Pass 2 prices are 1000x larger than Pass 1 due to thousands separators.
+    """Detect 1000x scale mismatch in either direction between Pass 1 and Pass 2.
 
     Args:
         raw_receipt: Pass-1 parsed receipt whose scale anchors subtotal/total fields.
         pass2_item_prices: Raw Pass-2 prices aligned to receipt items.
 
     Returns:
-        1000.0 if Pass 2 is scaled up by thousands relative to Pass 1, else 1.0.
+        1000.0 if Pass 2 is 1000x larger, 0.001 if Pass 2 is 1000x smaller, else 1.0.
     """
     ratios = [
         p2 / item.line_total
@@ -380,9 +389,15 @@ def _detect_pass2_divisor(
     if not ratios:
         return 1.0
 
+    majority = max(1, len(ratios) // 2 + len(ratios) % 2)
     k_up = sum(1 for r in ratios if THOUSANDS_RATIO_MIN <= r <= THOUSANDS_RATIO_MAX)
-    if k_up >= max(1, len(ratios) // 2 + len(ratios) % 2):
+    if k_up >= majority:
         return THOUSANDS_SCALE_FACTOR
+    k_down = sum(
+        1 for r in ratios if (1.0 / THOUSANDS_RATIO_MAX) <= r <= (1.0 / THOUSANDS_RATIO_MIN)
+    )
+    if k_down >= majority:
+        return 1.0 / THOUSANDS_SCALE_FACTOR
     return 1.0
 
 

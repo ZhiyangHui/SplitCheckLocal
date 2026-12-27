@@ -143,12 +143,14 @@ def _audit_line_item(item: ReceiptItem) -> tuple[list[AuditIssue], bool]:
 def _check_subtotal_invariant(
     items_sum: float,
     reported_subtotal: float | None,
+    discount: float = 0.0,
 ) -> tuple[float, AuditIssue | None]:
-    """Compare summed item prices against the printed receipt subtotal.
+    """Compare summed item prices (pre- or post-discount Net Total) against printed subtotal.
 
     Args:
         items_sum: Rounded sum of all extracted line totals.
         reported_subtotal: Printed subtotal extracted from the receipt, if present.
+        discount: Non-negative discount magnitude (some receipts print Net Subtotal after discount).
 
     Returns:
         Tuple of (signed delta, optional AuditIssue when outside rounding tolerance).
@@ -159,6 +161,12 @@ def _check_subtotal_invariant(
     delta = round_currency(items_sum - reported_subtotal)
     if abs(delta) <= PRICE_ROUNDING_TOLERANCE:
         return delta, None
+
+    # Accept post-discount Net Total subtotals (e.g., sum(items) - discount == Net Total)
+    if discount > PRICE_ROUNDING_TOLERANCE:
+        net_delta = round_currency((items_sum - abs(discount)) - reported_subtotal)
+        if abs(net_delta) <= PRICE_ROUNDING_TOLERANCE:
+            return net_delta, None
 
     issue = AuditIssue(
         code="SUBTOTAL_MISMATCH",
@@ -246,7 +254,11 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
             low_conf_ids.append(item.id)
 
     items_sum = round_currency(items_sum_raw)
-    subtotal_delta, sub_issue = _check_subtotal_invariant(items_sum, receipt.subtotal)
+    subtotal_delta, sub_issue = _check_subtotal_invariant(
+        items_sum,
+        receipt.subtotal,
+        discount=receipt.discount,
+    )
     if sub_issue is not None:
         issues.append(sub_issue)
 
