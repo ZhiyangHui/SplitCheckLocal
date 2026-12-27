@@ -17,50 +17,46 @@
       <div class="brand-icon">SC</div>
       <div>
         <h1>SplitCheckLocal</h1>
-        <p>Privacy-First Local Receipt Auditor &amp; Group Splitter · QVAC VisionPsy2-850M</p>
+        <p data-i18n="brandSubtitle">Privacy-First Local Receipt Auditor &amp; Group Splitter · QVAC VisionPsy2-850M</p>
       </div>
     </div>
 
     <div class="badges">
       <span id="healthPill" class="pill"><span class="dot"></span>Checking local VisionPsy2...</span>
-      <span class="pill blue">100% Offline · Zero Cloud Uploads</span>
+      <span id="offlineBadge" class="pill blue" data-i18n="offlineBadge">100% Offline · Zero Cloud Uploads</span>
       <span id="latencyPill" class="pill" style="display: none;"></span>
+      <button id="langToggleBtn" class="btn btn-sm lang-btn" type="button">EN / ZH</button>
     </div>
   </header>
 
   <main>
     <section class="card">
       <div class="card-title">
-        <span>1. Load a Sample Receipt or Upload Your Own Photo</span>
-        <span class="card-subtitle">All inference runs locally via QVAC VisionPsy2-850M</span>
+        <span data-i18n="sec1Title">1. Load a Sample Receipt or Upload Your Own Photo</span>
+        <span class="card-subtitle" data-i18n="sec1Subtitle">All inference runs locally via QVAC VisionPsy2-850M</span>
       </div>
 
       <div class="source-bar">
         <div id="samplesGrid" class="samples-grid"></div>
         <label id="uploadBox" class="upload-box">
           <input id="fileInput" type="file" accept="image/*,.heic,.heif" style="display: none;" />
-          <strong>Drop a receipt photo here or click to upload</strong>
-          <span>PNG / JPG / WEBP / HEIC (iPhone) · Processed locally on your device</span>
+          <strong data-i18n="uploadStrong">Drop a receipt photo here or click to upload</strong>
+          <span data-i18n="uploadHint">PNG / JPG / WEBP / HEIC (iPhone) · Processed locally on your device</span>
         </label>
       </div>
     </section>
 
-    <section id="emptyState" class="card loading-banner">
-      Select any of the bundled benchmark receipts above (try
-      <strong>Sample 03: Blurry &amp; Stained</strong> for Pass-2 self-healing, or
-      <strong>Sample 04: Torn &amp; Obscured</strong> for safe human fallback) or upload your own.
-    </section>
+    <section id="emptyState" class="card loading-banner"></section>
 
     <section id="loadingState" class="card loading-banner" style="display: none;">
       <span class="spinner"></span>
-      Running local <strong>QVAC VisionPsy2-850M</strong> extraction + deterministic
-      math-invariant audit...
+      <span id="loadingText"></span>
     </section>
 
     <section id="workspace" class="workspace" style="display: none;">
       <div class="card">
         <div class="card-title">
-          <span>2. Receipt Vision &amp; Model Trace</span>
+          <span data-i18n="sec2Title">2. Receipt Vision &amp; Model Trace</span>
           <span id="qualityBadge" class="pill"></span>
         </div>
 
@@ -72,10 +68,10 @@
             <button id="toggleRedactBtn" class="btn btn-sm" type="button">
               Blur Footer
             </button>
-            <button id="downloadRedactedBtn" class="btn btn-sm" type="button">
+            <button id="downloadRedactedBtn" class="btn btn-sm" type="button" data-i18n="saveSafeReceipt">
               Save Safe Receipt
             </button>
-            <button id="rotateRescanBtn" class="btn btn-sm" type="button" style="display: none;">
+            <button id="rotateRescanBtn" class="btn btn-sm" type="button" style="display: none;" data-i18n="rotateRescan">
               Rotate 90&deg; &amp; Re-Scan
             </button>
           </div>
@@ -84,7 +80,7 @@
         <div id="privacyAlert" class="privacy-alert" style="display: none;"></div>
 
         <div id="pass2Box" class="pass2-box" style="display: none;">
-          <h4>Auto-Triggered Pass 2: 3x Zoomed &amp; Sharpened Price Strip</h4>
+          <h4 data-i18n="pass2Heading">Auto-Triggered Pass 2: 3x Zoomed &amp; Sharpened Price Strip</h4>
           <div id="passCompareRow" class="pass-compare-row" style="display: none;"></div>
           <div class="pass2-grid">
             <img id="pass2CropImg" class="pass2-crop" alt="Zoomed price column crop" />
@@ -96,7 +92,7 @@
         </div>
 
         <details>
-          <summary>Inspect Raw VisionPsy2-850M Outputs &amp; Prompts</summary>
+          <summary data-i18n="inspectRawSummary">Inspect Raw VisionPsy2-850M Outputs &amp; Prompts</summary>
           <div id="tracesContainer"></div>
         </details>
       </div>
@@ -104,30 +100,30 @@
       <div class="right-column">
         <div class="card">
           <div class="card-title">
-            <span>3. Deterministic Math Audit &amp; Line-Item Verification</span>
+            <span data-i18n="sec3Title">3. Deterministic Math Audit &amp; Line-Item Verification</span>
             <div class="split-controls">
-              <button id="addItemBtn" class="btn btn-sm" type="button">+ Add Item</button>
-              <button id="reauditBtn" class="btn btn-sm" type="button">Re-Audit Math</button>
+              <button id="addItemBtn" class="btn btn-sm" type="button" data-i18n="addItem">+ Add Item</button>
+              <button id="reauditBtn" class="btn btn-sm" type="button" data-i18n="reauditMath">Re-Audit Math</button>
             </div>
           </div>
 
           <div id="auditBanner" class="banner pass"></div>
 
           <div class="diners-bar">
-            <span class="diners-label">DINERS:</span>
+            <span class="diners-label" data-i18n="dinersLabel">DINERS:</span>
             <div id="dinersList" class="diners-list"></div>
             <input id="newDinerInput" type="text" placeholder="Add diner..." class="diner-input" />
-            <button id="addDinerBtn" class="btn" type="button">+ Add</button>
+            <button id="addDinerBtn" class="btn" type="button" data-i18n="addDinerBtn">+ Add</button>
           </div>
 
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th style="width: 65px;">Qty</th>
-                  <th style="width: 95px;">Line Price</th>
-                  <th>Assigned Diners (click to toggle)</th>
+                  <th data-i18n="colItem">Item</th>
+                  <th style="width: 65px;" data-i18n="colQty">Qty</th>
+                  <th style="width: 95px;" data-i18n="colPrice">Line Price</th>
+                  <th data-i18n="colDiners">Assigned Diners (click to toggle)</th>
                   <th style="width: 34px;"></th>
                 </tr>
               </thead>
@@ -137,33 +133,33 @@
 
           <div class="totals-grid">
             <div class="tot-field">
-              <label for="fSubtotal">Subtotal</label>
+              <label for="fSubtotal" data-i18n="lblSubtotal">Subtotal</label>
               <input id="fSubtotal" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label for="fTax">Tax</label>
+              <label for="fTax" data-i18n="lblTax">Tax</label>
               <input id="fTax" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label for="fService">Service Charge</label>
+              <label for="fService" data-i18n="lblService">Service Charge</label>
               <input id="fService" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label for="fTip">Tip</label>
+              <label for="fTip" data-i18n="lblTip">Tip</label>
               <input id="fTip" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label for="fDiscount">Discount (-)</label>
+              <label for="fDiscount" data-i18n="lblDiscount">Discount (-)</label>
               <input id="fDiscount" type="number" step="0.01" />
             </div>
             <div class="tot-field">
-              <label for="fTotal">Grand Total</label>
+              <label for="fTotal" data-i18n="lblTotal">Grand Total</label>
               <input id="fTotal" type="number" step="0.01" />
             </div>
           </div>
 
           <div class="quick-tip-bar">
-            <span class="diners-label">QUICK TIP (% OF SUBTOTAL):</span>
+            <span class="diners-label" data-i18n="quickTipLabel">QUICK TIP (% OF SUBTOTAL):</span>
             <button class="d-pill tip-pct-btn" data-pct="0" type="button">0%</button>
             <button class="d-pill tip-pct-btn" data-pct="10" type="button">10%</button>
             <button class="d-pill tip-pct-btn" data-pct="15" type="button">15%</button>
@@ -174,22 +170,22 @@
 
         <div class="card">
           <div class="card-title">
-            <span>4. Penny-Exact Group Split</span>
+            <span data-i18n="sec4Title">4. Penny-Exact Group Split</span>
             <div class="split-controls">
-              <label for="paidBySelect" class="paid-by-label">Paid By:</label>
+              <label for="paidBySelect" class="paid-by-label" data-i18n="paidByLabel">Paid By:</label>
               <select id="paidBySelect" class="mode-select"></select>
               <select id="extraMode" class="mode-select">
-                <option value="proportional">Extras: Proportional</option>
-                <option value="equal">Extras: Equal</option>
+                <option value="proportional" data-i18n="extrasProportional">Extras: Proportional</option>
+                <option value="equal" data-i18n="extrasEqual">Extras: Equal</option>
               </select>
             </div>
           </div>
 
           <div class="export-bar">
-            <button id="saveTripBtn" class="btn primary" type="button">+ Add to Trip Ledger</button>
-            <button id="copyBtn" class="btn" type="button">Copy Summary</button>
-            <button id="pngBtn" class="btn" type="button">Download PNG Card</button>
-            <button id="csvBtn" class="btn" type="button">Export CSV</button>
+            <button id="saveTripBtn" class="btn primary" type="button" data-i18n="addToTrip">+ Add to Trip Ledger</button>
+            <button id="copyBtn" class="btn" type="button" data-i18n="copySummary">Copy Summary</button>
+            <button id="pngBtn" class="btn" type="button" data-i18n="downloadPng">Download PNG Card</button>
+            <button id="csvBtn" class="btn" type="button" data-i18n="exportCsv">Export CSV</button>
           </div>
 
           <div id="reconcileNote" class="reconcile-note"></div>
@@ -200,10 +196,10 @@
 
     <section id="tripSection" class="card" style="display: none;">
       <div class="card-title">
-        <span>5. Multi-Receipt Trip Ledger &amp; Who-Pays-Whom Settlement</span>
+        <span data-i18n="sec5Title">5. Multi-Receipt Trip Ledger &amp; Who-Pays-Whom Settlement</span>
         <div class="split-controls">
-          <button id="copyTripBtn" class="btn primary" type="button">Copy Settlement</button>
-          <button id="clearTripBtn" class="btn" type="button">Clear Ledger</button>
+          <button id="copyTripBtn" class="btn primary" type="button" data-i18n="copySettlement">Copy Settlement</button>
+          <button id="clearTripBtn" class="btn" type="button" data-i18n="clearLedger">Clear Ledger</button>
         </div>
       </div>
 

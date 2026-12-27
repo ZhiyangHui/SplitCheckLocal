@@ -14,7 +14,14 @@ client = TestClient(app)
 
 def test_static_frontend_assets_served() -> None:
     """Root HTML and modular CSS/JS assets must return HTTP 200."""
-    for path in ["/", "/static/styles.css", "/static/api.js", "/static/export.js", "/static/app.js"]:
+    for path in [
+        "/",
+        "/static/styles.css",
+        "/static/i18n.js",
+        "/static/api.js",
+        "/static/export.js",
+        "/static/app.js",
+    ]:
         response = client.get(path)
         assert response.status_code == 200
         assert len(response.text) > 100

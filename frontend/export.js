@@ -4,6 +4,8 @@
  * RFC-4180 CSV tables without any network calls or third-party libraries.
  */
 
+import { t } from "/static/i18n.js";
+
 const CARD_WIDTH_PX = 820;
 const CARD_PADDING_PX = 36;
 const CARD_SCALE = 2;
@@ -54,8 +56,9 @@ function csvCell(value) {
  * @param {Object} receipt ParsedReceipt currently displayed.
  * @param {Object} splitData SplitResponse returned by /api/split.
  * @param {boolean} auditPassed Whether deterministic math audit passed.
+ * @param {"en"|"zh"} [lang="en"] Active UI language for card labels.
  */
-export function downloadSplitCardPng(receipt, splitData, auditPassed) {
+export function downloadSplitCardPng(receipt, splitData, auditPassed, lang = "en") {
   const shares = splitData.shares || [];
   const baseHeight = 200 + shares.length * 76 + (splitData.penny_adjustment_note ? 32 : 0);
 
@@ -79,25 +82,22 @@ export function downloadSplitCardPng(receipt, splitData, auditPassed) {
   ctx.stroke();
 
   // Header brand and verification pill
+  const sansFont = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
   ctx.fillStyle = "#e8eef6";
-  ctx.font = "700 22px -apple-system, BlinkMacSystemFont, sans-serif";
+  ctx.font = `700 22px ${sansFont}`;
   ctx.fillText(receipt.merchant || "SplitCheckLocal", CARD_PADDING_PX, 62);
 
   ctx.fillStyle = "#8fa1b8";
-  ctx.font = "500 13px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText(
-    "SplitCheckLocal · 100% Local QVAC VisionPsy2-850M",
-    CARD_PADDING_PX,
-    86
-  );
+  ctx.font = `500 13px ${sansFont}`;
+  ctx.fillText(t(lang, "cardSubtitle"), CARD_PADDING_PX, 86);
 
-  const badgeText = auditPassed ? "MATH VERIFIED" : "REVIEW FLAGGED";
+  const badgeText = auditPassed ? t(lang, "cardVerified") : t(lang, "cardReview");
   ctx.fillStyle = auditPassed ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.18)";
   ctx.beginPath();
   ctx.roundRect(CARD_WIDTH_PX - 196, 40, 158, 30, 15);
   ctx.fill();
   ctx.fillStyle = auditPassed ? "#86efac" : "#fca5a5";
-  ctx.font = "700 12px -apple-system, BlinkMacSystemFont, sans-serif";
+  ctx.font = `700 12px ${sansFont}`;
   ctx.fillText(badgeText, CARD_WIDTH_PX - 170, 59);
 
   // Grand total bar
@@ -107,8 +107,8 @@ export function downloadSplitCardPng(receipt, splitData, auditPassed) {
   ctx.fill();
 
   ctx.fillStyle = "#8fa1b8";
-  ctx.font = "600 13px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText("GRAND TOTAL (RECONCILED)", CARD_PADDING_PX + 16, 135);
+  ctx.font = `600 13px ${sansFont}`;
+  ctx.fillText(t(lang, "cardTotalBar"), CARD_PADDING_PX + 16, 135);
 
   ctx.fillStyle = "#86efac";
   ctx.font = "700 20px ui-monospace, Menlo, monospace";
@@ -128,15 +128,19 @@ export function downloadSplitCardPng(receipt, splitData, auditPassed) {
     ctx.stroke();
 
     ctx.fillStyle = "#e8eef6";
-    ctx.font = "700 16px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = `700 16px ${sansFont}`;
     ctx.fillText(share.diner, CARD_PADDING_PX + 16, cursorY + 26);
 
     const detail =
-      `Items ${share.items_subtotal.toFixed(2)} · Tax ${share.tax_share.toFixed(2)} · ` +
-      `Svc ${share.service_charge_share.toFixed(2)} · Tip ${share.tip_share.toFixed(2)}` +
-      (share.discount_share > 0 ? ` · Disc -${share.discount_share.toFixed(2)}` : "");
+      `${t(lang, "shareMetaItems")} ${share.items_subtotal.toFixed(2)} · ` +
+      `${t(lang, "shareMetaTax")} ${share.tax_share.toFixed(2)} · ` +
+      `${t(lang, "shareMetaSvc")} ${share.service_charge_share.toFixed(2)} · ` +
+      `${t(lang, "shareMetaTip")} ${share.tip_share.toFixed(2)}` +
+      (share.discount_share > 0
+        ? ` · ${t(lang, "shareMetaDisc")} -${share.discount_share.toFixed(2)}`
+        : "");
     ctx.fillStyle = "#8fa1b8";
-    ctx.font = "400 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = `400 12px ${sansFont}`;
     ctx.fillText(detail, CARD_PADDING_PX + 16, cursorY + 48);
 
     const amountText = `${splitData.currency} ${share.total_owed.toFixed(2)}`;

@@ -30,12 +30,13 @@ echo "=== 3. Offline unit & API tests (pytest) ==="
 "$PYTHON_BIN" -m pytest -q
 
 echo "=== 4. Frontend JavaScript syntax ==="
+node --check frontend/i18n.js
 node --check frontend/api.js
 node --check frontend/export.js
 node --check frontend/app.js
 echo "PASS: frontend JS syntax"
 
-echo "=== 5. Zero-Chinese scan & directory README check ==="
+echo "=== 5. Zero-Chinese scan (outside i18n locale file) & directory README check ==="
 "$PYTHON_BIN" -c "
 import re
 from pathlib import Path
@@ -43,6 +44,8 @@ from pathlib import Path
 root = Path('.')
 cjk = re.compile(r'[\u4e00-\u9fff]')
 skip_dirs = {'.git', '.venv', 'models', 'logs', '__pycache__', '.pytest_cache'}
+# Only frontend/i18n.js is explicitly permitted to hold Simplified Chinese UI strings
+allowed_cjk_files = {'frontend/i18n.js'}
 hits = []
 
 for p in sorted(root.rglob('*')):
@@ -50,13 +53,16 @@ for p in sorted(root.rglob('*')):
         continue
     if p.suffix.lower() in {'.png', '.jpg', '.jpeg', '.gguf', '.pyc'}:
         continue
+    rel = p.as_posix()
+    if rel in allowed_cjk_files:
+        continue
     if cjk.search(p.read_text(encoding='utf-8', errors='ignore')):
-        hits.append(str(p))
+        hits.append(rel)
 
-assert not hits, f'Chinese characters found in: {hits}'
+assert not hits, f'Chinese characters found outside frontend/i18n.js: {hits}'
 for d in ['.', 'backend', 'docs', 'eval', 'frontend', 'samples', 'scripts', 'tests']:
     assert (root / d / 'README.md').exists(), f'Missing README.md in {d}'
-print('PASS: 0 Chinese characters & all 8 README.md files verified')
+print('PASS: 0 stray Chinese characters & all 8 README.md files verified')
 "
 
 echo "ALL OFFLINE VERIFICATION GATES PASSED."

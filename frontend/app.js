@@ -1,8 +1,8 @@
 /**
  * Interactive UI controller for SplitCheckLocal.
- * Coordinates sample selection, local receipt uploads, Pass-2 zoomed crop diffs,
- * inline human-in-the-loop audit corrections, penny-exact splitting, offline PNG/CSV
- * export, and multi-receipt Who-Pays-Whom trip settlement.
+ * Coordinates bilingual EN/ZH UI switching, sample selection, local receipt uploads,
+ * Pass-2 zoomed crop diffs, inline human-in-the-loop audit corrections, penny-exact
+ * splitting, offline PNG/CSV export, and multi-receipt Who-Pays-Whom trip settlement.
  */
 
 import {
@@ -19,6 +19,7 @@ import {
   downloadSplitCardPng,
   downloadSplitCsv,
 } from "/static/export.js";
+import { getInitialLang, saveLang, t } from "/static/i18n.js";
 
 // Default table diners and localStorage keys for browser session persistence
 const DEFAULT_DINERS = ["Alice", "Bob", "Charlie"];
@@ -50,12 +51,14 @@ function persistSessionState() {
     localStorage.setItem(STORAGE_KEY_DINERS, JSON.stringify(state.diners));
     localStorage.setItem(STORAGE_KEY_TRIP, JSON.stringify(state.tripReceipts));
   } catch {
-    // Ignore quota/private-mode storage errors silently
+    // Ignore quota or private-mode storage errors
   }
 }
 
 // Centralized client-side state updated only by controller handlers
 const state = {
+  lang: getInitialLang(),
+  healthStatus: "checking",
   samples: [],
   activeSampleId: null,
   uploadedFile: null,
@@ -83,6 +86,16 @@ function byId(id) {
 }
 
 /**
+ * Shortcut for translating a key in the active UI language.
+ * @param {string} key Dictionary key from i18n.js.
+ * @param {Object<string, string|number>} [vars={}] Optional placeholder values.
+ * @returns {string} Localized UI text.
+ */
+function tr(key, vars = {}) {
+  return t(state.lang, key, vars);
+}
+
+/**
  * Escape HTML special characters before injecting model or receipt strings into markup.
  * @param {string} raw Untrusted text string.
  * @returns {string} HTML-safe escaped string.
@@ -95,43 +108,88 @@ function escapeHtml(raw) {
 }
 
 /**
- * Probe backend and local VisionPsy2-850M server readiness and update the header badge.
- * @returns {Promise<void>}
+ * Apply the active language across all static data-i18n nodes and live rendered views.
  */
-async function refreshHealth() {
-  const pill = byId("healthPill");
-  try {
-    const data = await fetchHealth();
-    if (data.visionpsy_server && data.visionpsy_server.ok) {
-      pill.className = "pill ok";
-      pill.innerHTML = `<span class="dot"></span>VisionPsy2-850M Local Ready`;
-    } else {
-      pill.className = "pill err";
-      pill.innerHTML = `<span class="dot"></span>VisionPsy2 Server Offline (port 8081)`;
+function applyLanguage() {
+  document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (key) {
+      el.textContent = tr(key);
     }
-  } catch {
-    pill.className = "pill err";
-    pill.innerHTML = `<span class="dot"></span>Backend Unreachable`;
+  });
+
+  byId("langToggleBtn").textContent = tr("langToggleLabel");
+  byId("newDinerInput").placeholder = tr("addDinerPlaceholder");
+  byId("emptyState").innerHTML = tr("emptyStateHtml");
+  byId("loadingText").innerHTML = tr("loadingStateHtml");
+
+  renderHealthBadge();
+  renderSampleCards();
+
+  if (state.analysis && state.receipt) {
+    renderHeaderMetrics(state.analysis);
+    renderPreprocessBar(state.analysis);
+    renderPrivacyAlert(state.analysis);
+    renderPass2Inspector(state.analysis);
+    renderWorkspace();
+  }
+  if (state.tripReceipts.length > 0) {
+    refreshTripSettlement();
   }
 }
 
 /**
- * Load bundled benchmark sample cards into the top selector bar.
+ * Render the backend and VisionPsy2-850M server readiness pill in the active language.
+ */
+function renderHealthBadge() {
+  const pill = byId("healthPill");
+  if (state.healthStatus === "ready") {
+    pill.className = "pill ok";
+    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthReady"))}`;
+  } else if (state.healthStatus === "offline") {
+    pill.className = "pill err";
+    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthOffline"))}`;
+  } else if (state.healthStatus === "unreachable") {
+    pill.className = "pill err";
+    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthUnreachable"))}`;
+  } else {
+    pill.className = "pill";
+    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthChecking"))}`;
+  }
+}
+
+/**
+ * Probe backend and local VisionPsy2-850M server readiness and update the header badge.
  * @returns {Promise<void>}
  */
-async function loadSampleCards() {
-  state.samples = await fetchSamples();
+async function refreshHealth() {
+  try {
+    const data = await fetchHealth();
+    state.healthStatus = data.visionpsy_server && data.visionpsy_server.ok ? "ready" : "offline";
+  } catch {
+    state.healthStatus = "unreachable";
+  }
+  renderHealthBadge();
+}
+
+/**
+ * Render bundled benchmark sample cards in the active language.
+ */
+function renderSampleCards() {
   const grid = byId("samplesGrid");
   grid.innerHTML = "";
 
   state.samples.forEach((sample, idx) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "sample-btn";
+    btn.className = "sample-btn" + (state.activeSampleId === sample.id ? " active" : "");
     btn.dataset.id = sample.id;
+    const diffLabel = tr(`diff_${sample.difficulty}`);
     btn.innerHTML = `
       <span class="sample-tag tag-${escapeHtml(sample.difficulty)}">
-        Sample 0${idx + 1} · ${escapeHtml(sample.difficulty)}
+        ${escapeHtml(tr("samplePrefix"))} 0${idx + 1} · ${escapeHtml(diffLabel)}
       </span>
       <span class="sample-name">${escapeHtml(sample.title)}</span>
       <span class="sample-desc">${escapeHtml(sample.description)}</span>
@@ -139,6 +197,15 @@ async function loadSampleCards() {
     btn.onclick = () => runSampleAnalysis(sample);
     grid.appendChild(btn);
   });
+}
+
+/**
+ * Load bundled benchmark sample metadata from the backend and render selector cards.
+ * @returns {Promise<void>}
+ */
+async function loadSampleCards() {
+  state.samples = await fetchSamples();
+  renderSampleCards();
 }
 
 /**
@@ -160,9 +227,7 @@ async function runSampleAnalysis(sample) {
   state.activeSampleId = sample.id;
   state.uploadedFile = null;
   state.uploadRotationDeg = 0;
-  document.querySelectorAll(".sample-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.id === sample.id);
-  });
+  renderSampleCards();
 
   state.originalPreviewUrl = sample.image_url;
   state.showRedactedPreview = false;
@@ -174,7 +239,7 @@ async function runSampleAnalysis(sample) {
     const data = await analyzeSample(sample.id);
     applyAnalysisResult(data);
   } catch (err) {
-    alert(`Analysis failed: ${err.message}`);
+    alert(`${tr("analysisFailed")} ${err.message}`);
     setLoading(false);
   }
 }
@@ -189,7 +254,7 @@ async function runUploadedAnalysis(file, rotateDeg = 0) {
   state.activeSampleId = null;
   state.uploadedFile = file;
   state.uploadRotationDeg = rotateDeg % 360;
-  document.querySelectorAll(".sample-btn").forEach((btn) => btn.classList.remove("active"));
+  renderSampleCards();
 
   const objectUrl = URL.createObjectURL(file);
   state.originalPreviewUrl = objectUrl;
@@ -203,9 +268,24 @@ async function runUploadedAnalysis(file, rotateDeg = 0) {
     const data = await analyzeUploadedFile(file, state.uploadRotationDeg);
     applyAnalysisResult(data);
   } catch (err) {
-    alert(`Analysis failed: ${err.message}`);
+    alert(`${tr("analysisFailed")} ${err.message}`);
     setLoading(false);
   }
+}
+
+/**
+ * Update latency and image-quality pills from an analysis payload.
+ * @param {Object} data AnalyzeReceiptResponse from the backend.
+ */
+function renderHeaderMetrics(data) {
+  const latencyPill = byId("latencyPill");
+  latencyPill.style.display = "inline-flex";
+  latencyPill.textContent = `${tr("localInference")}: ${(data.total_latency_ms / 1000).toFixed(2)}s`;
+
+  const qualityBadge = byId("qualityBadge");
+  qualityBadge.textContent = `${tr("imageLabel")}: ${state.receipt.image_quality}`;
+  qualityBadge.className =
+    state.receipt.image_quality === "blurry_or_damaged" ? "pill err" : "pill ok";
 }
 
 /**
@@ -226,15 +306,7 @@ function applyAnalysisResult(data) {
       : new Set([state.diners[idx % state.diners.length]]);
   });
 
-  const latencyPill = byId("latencyPill");
-  latencyPill.style.display = "inline-flex";
-  latencyPill.textContent = `Local Inference: ${(data.total_latency_ms / 1000).toFixed(2)}s`;
-
-  const qualityBadge = byId("qualityBadge");
-  qualityBadge.textContent = `Image: ${state.receipt.image_quality}`;
-  qualityBadge.className =
-    state.receipt.image_quality === "blurry_or_damaged" ? "pill err" : "pill ok";
-
+  renderHeaderMetrics(data);
   renderPreprocessBar(data);
   renderPrivacyAlert(data);
   renderPass2Inspector(data);
@@ -255,11 +327,11 @@ function renderPrivacyAlert(data) {
     alertEl.style.display = "none";
     return;
   }
+
   alertEl.style.display = "block";
   alertEl.innerHTML =
-    `<strong>Local Privacy Shield:</strong> Potential sensitive tokens detected ` +
-    `(${escapeHtml(fields.join(", "))}). Click <strong>Blur Footer</strong> or ` +
-    `<strong>Save Safe Receipt</strong> before sharing in group chat.`;
+    `<strong>${escapeHtml(tr("privacyShieldTitle"))}</strong> ` +
+    escapeHtml(tr("privacyShieldBody", { fields: fields.join(", ") }));
 }
 
 /**
@@ -273,12 +345,12 @@ function syncReceiptPreviewSource() {
   if (state.showRedactedPreview && redactedUrl) {
     imgEl.src = redactedUrl;
     imgEl.style.transform = "";
-    toggleBtn.textContent = "Show Original";
+    toggleBtn.textContent = tr("showOriginal");
   } else {
     imgEl.src = state.originalPreviewUrl;
     imgEl.style.transform =
       state.uploadRotationDeg ? `rotate(${state.uploadRotationDeg}deg)` : "";
-    toggleBtn.textContent = "Blur Footer";
+    toggleBtn.textContent = tr("blurFooter");
   }
 }
 
@@ -304,18 +376,19 @@ function renderPreprocessBar(data) {
       `${prep.original_width}x${prep.original_height} -> ${prep.processed_width}x${prep.processed_height}`
     );
     if (prep.exif_transposed) {
-      tags.push("EXIF Upright");
+      tags.push(tr("exifUpright"));
     }
     if (prep.manual_rotation_deg) {
-      tags.push(`Rotated ${prep.manual_rotation_deg} deg`);
+      tags.push(tr("rotatedDeg", { deg: prep.manual_rotation_deg }));
     }
     if (prep.border_trimmed) {
-      tags.push("Desk Trimmed");
+      tags.push(tr("deskTrimmed"));
     }
     if (prep.resized) {
-      tags.push("Resized");
+      tags.push(tr("resized"));
     }
   }
+
   textEl.textContent = tags.join(" · ");
   rotateBtn.style.display = state.uploadedFile ? "inline-block" : "none";
   const hasRedacted = Boolean(data.redacted_preview_data_url);
@@ -338,27 +411,27 @@ function renderPass2Inspector(data) {
   pass2Box.style.display = "block";
   byId("pass2CropImg").src = data.pass2_crop_data_url;
 
-  // Show side-by-side Pass-1 vs Final reconciliation summary when Pass 2 ran
   const compareRow = byId("passCompareRow");
   compareRow.style.display = "grid";
   const rawSub = data.raw_audit.computed_items_sum.toFixed(2);
   const finSub = data.final_audit.computed_items_sum.toFixed(2);
+  const sign = data.raw_audit.subtotal_delta >= 0 ? "+" : "";
   const rawBadge = data.raw_audit.passed
-    ? "Audit PASS"
-    : `Audit FAIL (${data.raw_audit.subtotal_delta >= 0 ? "+" : ""}${data.raw_audit.subtotal_delta.toFixed(2)})`;
-  const finBadge = data.final_audit.passed ? "Audit PASS" : "Needs Review";
+    ? tr("auditPassShort")
+    : `${tr("auditFailShort")} (${sign}${data.raw_audit.subtotal_delta.toFixed(2)})`;
+  const finBadge = data.final_audit.passed ? tr("auditPassShort") : tr("needsReviewShort");
+
   compareRow.innerHTML = `
     <div class="compare-chip compare-raw">
-      <strong>Pass 1 Raw:</strong> items=${rawSub} · ${escapeHtml(rawBadge)}
+      <strong>${escapeHtml(tr("pass1RawLabel"))}</strong> ${rawSub} · ${escapeHtml(rawBadge)}
     </div>
     <div class="compare-chip compare-fixed">
-      <strong>Pass 2 Final:</strong> items=${finSub} · ${escapeHtml(finBadge)}
+      <strong>${escapeHtml(tr("pass2FinalLabel"))}</strong> ${finSub} · ${escapeHtml(finBadge)}
     </div>
   `;
 
   const summaryParts = (data.auto_corrections || []).map((step) => step.detail);
-  byId("pass2Summary").textContent =
-    summaryParts.join(" ") || "Pass 2 zoomed price column re-read completed.";
+  byId("pass2Summary").textContent = summaryParts.join(" ");
 
   const diffList = byId("pass2Diffs");
   diffList.innerHTML = "";
@@ -404,12 +477,12 @@ function renderAuditBanner() {
 
   const reportedTotalText = receipt.total != null ? Number(receipt.total).toFixed(2) : "N/A";
   const formula =
-    `Items (${audit.computed_items_sum.toFixed(2)})` +
-    ` + Tax (${Number(receipt.tax).toFixed(2)})` +
-    ` + Svc (${Number(receipt.service_charge).toFixed(2)})` +
-    ` + Tip (${Number(receipt.tip).toFixed(2)})` +
-    ` - Disc (${Number(receipt.discount).toFixed(2)})` +
-    ` = ${audit.computed_grand_total.toFixed(2)} vs Receipt Total (${reportedTotalText})`;
+    `${tr("shareMetaItems")} (${audit.computed_items_sum.toFixed(2)})` +
+    ` + ${tr("shareMetaTax")} (${Number(receipt.tax).toFixed(2)})` +
+    ` + ${tr("shareMetaSvc")} (${Number(receipt.service_charge).toFixed(2)})` +
+    ` + ${tr("shareMetaTip")} (${Number(receipt.tip).toFixed(2)})` +
+    ` - ${tr("shareMetaDisc")} (${Number(receipt.discount).toFixed(2)})` +
+    ` = ${audit.computed_grand_total.toFixed(2)} vs ${reportedTotalText}`;
 
   const wasHealed =
     analysis &&
@@ -420,16 +493,14 @@ function renderAuditBanner() {
   if (wasHealed) {
     const delta = analysis.raw_audit.subtotal_delta;
     const sign = delta >= 0 ? "+" : "";
+    const subText = tr("bannerHealedSub", { delta: `${sign}${delta.toFixed(2)}` });
     banner.className = "banner healed";
     banner.innerHTML = `
       <div class="banner-head">
-        <span>Auto-Healed via Multi-View VisionPsy2 + Math Invariant Verification</span>
+        <span>${escapeHtml(tr("bannerHealedTitle"))}</span>
         <span>${escapeHtml(receipt.merchant)} (${escapeHtml(receipt.currency)})</span>
       </div>
-      <div class="banner-sub">
-        Pass 1 failed subtotal check (diff ${sign}${delta.toFixed(2)}).
-        Pass 2 re-read the 3x zoomed price strip locally and resolved the unique math-verified receipt.
-      </div>
+      <div class="banner-sub">${escapeHtml(subText)}</div>
       <div class="formula-bar">${escapeHtml(formula)}</div>
     `;
     return;
@@ -439,7 +510,7 @@ function renderAuditBanner() {
     banner.className = "banner pass";
     banner.innerHTML = `
       <div class="banner-head">
-        <span>Math-Invariant Audit Passed - Ready to Split</span>
+        <span>${escapeHtml(tr("bannerPassTitle"))}</span>
         <span>${escapeHtml(receipt.merchant)} (${escapeHtml(receipt.currency)})</span>
       </div>
       <div class="formula-bar">${escapeHtml(formula)}</div>
@@ -450,7 +521,7 @@ function renderAuditBanner() {
   const issueHtml = audit.issues.map((issue) => `- ${escapeHtml(issue.message)}`).join("<br>");
   const hints = audit.discrepancy_hints || [];
   const hintsHtml = hints.length
-    ? `<div class="hints-box"><strong>Likely OCR Fix Hint:</strong><br>${hints
+    ? `<div class="hints-box"><strong>${escapeHtml(tr("likelyFixHint"))}</strong><br>${hints
         .map((h) => `- ${escapeHtml(h)}`)
         .join("<br>")}</div>`
     : "";
@@ -458,7 +529,7 @@ function renderAuditBanner() {
   banner.className = "banner warn";
   banner.innerHTML = `
     <div class="banner-head">
-      <span>Human Verification Needed Before Finalizing Split</span>
+      <span>${escapeHtml(tr("bannerWarnTitle"))}</span>
       <span>${escapeHtml(receipt.merchant)} (${escapeHtml(receipt.currency)})</span>
     </div>
     <div class="banner-sub">${issueHtml}</div>
@@ -511,21 +582,21 @@ function renderItemsTable() {
   const lowConfSet = new Set(state.audit?.low_confidence_item_ids || []);
 
   state.receipt.items.forEach((item) => {
-    const tr = document.createElement("tr");
+    const trRow = document.createElement("tr");
     const isHealed = Boolean(item.visual_note && item.visual_note.includes("Auto-corrected"));
 
     if (lowConfSet.has(item.id)) {
-      tr.className = "flagged";
+      trRow.className = "flagged";
     } else if (isHealed) {
-      tr.className = "healed-row";
+      trRow.className = "healed-row";
     }
 
     const badge = isHealed
-      ? `<span class="mini-badge mb-healed">Pass-2 Fixed</span>`
+      ? `<span class="mini-badge mb-healed">${escapeHtml(tr("badgeFixed"))}</span>`
       : item.confidence === "low"
-      ? `<span class="mini-badge mb-low">Low Conf</span>`
+      ? `<span class="mini-badge mb-low">${escapeHtml(tr("badgeLow"))}</span>`
       : item.confidence === "medium"
-      ? `<span class="mini-badge mb-med">Check</span>`
+      ? `<span class="mini-badge mb-med">${escapeHtml(tr("badgeMed"))}</span>`
       : "";
 
     const tdName = document.createElement("td");
@@ -539,7 +610,7 @@ function renderItemsTable() {
     nameInput.className = "item-name-input";
     nameInput.value = item.name;
     nameInput.onchange = () => {
-      item.name = nameInput.value.trim() || "Unnamed Item";
+      item.name = nameInput.value.trim() || tr("manualItemName");
       refreshSplitCards();
     };
     nameRow.appendChild(nameInput);
@@ -579,7 +650,7 @@ function renderItemsTable() {
       item.unit_price =
         item.quantity > 0 ? Number((item.line_total / item.quantity).toFixed(2)) : item.line_total;
       item.confidence = "high";
-      item.visual_note = "Human-verified inline";
+      item.visual_note = tr("humanVerifiedNote");
       handleReauditAndSplit();
     };
     tdPrice.appendChild(priceInput);
@@ -591,7 +662,7 @@ function renderItemsTable() {
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "item-delete-btn";
-    delBtn.title = "Remove stray item";
+    delBtn.title = tr("removeStrayTitle");
     delBtn.innerHTML = "&times;";
     delBtn.onclick = () => {
       state.receipt.items = state.receipt.items.filter((entry) => entry.id !== item.id);
@@ -600,8 +671,8 @@ function renderItemsTable() {
     };
     tdDelete.appendChild(delBtn);
 
-    tr.append(tdName, tdQty, tdPrice, tdAssign, tdDelete);
-    tbody.appendChild(tr);
+    trRow.append(tdName, tdQty, tdPrice, tdAssign, tdDelete);
+    tbody.appendChild(trRow);
   });
 
   byId("fSubtotal").value =
@@ -629,7 +700,7 @@ function buildAssignmentPills(item) {
 
   const allPill = document.createElement("span");
   allPill.className = "d-pill" + (assigned.size === state.diners.length ? " on" : "");
-  allPill.textContent = "All";
+  allPill.textContent = tr("allDiners");
   allPill.onclick = () => {
     state.assignments[item.id] = new Set(state.diners);
     renderItemsTable();
@@ -722,10 +793,12 @@ async function refreshSplitCards() {
 
   const pennySuffix = data.penny_adjustment_note
     ? ` · ${escapeHtml(data.penny_adjustment_note)}`
-    : " · Exact penny match";
+    : ` · ${escapeHtml(tr("exactPennyMatch"))}`;
   byId("reconcileNote").innerHTML =
-    `Reconciled Sum: <strong>${escapeHtml(data.currency)} ${data.reconciled_sum.toFixed(2)}</strong>` +
-    ` / Grand Total: <strong>${escapeHtml(data.currency)} ${data.grand_total.toFixed(2)}</strong>` +
+    `${escapeHtml(tr("reconciledSum"))} ` +
+    `<strong>${escapeHtml(data.currency)} ${data.reconciled_sum.toFixed(2)}</strong> / ` +
+    `${escapeHtml(tr("grandTotalLabel"))} ` +
+    `<strong>${escapeHtml(data.currency)} ${data.grand_total.toFixed(2)}</strong>` +
     pennySuffix;
 
   const grid = byId("sharesGrid");
@@ -744,7 +817,9 @@ async function refreshSplitCards() {
       .join("");
 
     const discountText =
-      share.discount_share > 0 ? ` · Disc -${share.discount_share.toFixed(2)}` : "";
+      share.discount_share > 0
+        ? ` · ${escapeHtml(tr("shareMetaDisc"))} -${share.discount_share.toFixed(2)}`
+        : "";
     card.innerHTML = `
       <div class="share-head">
         <span class="share-name">${escapeHtml(share.diner)}</span>
@@ -753,8 +828,10 @@ async function refreshSplitCards() {
         </span>
       </div>
       <div class="share-meta">
-        Items ${share.items_subtotal.toFixed(2)} · Tax ${share.tax_share.toFixed(2)} ·
-        Svc ${share.service_charge_share.toFixed(2)} · Tip ${share.tip_share.toFixed(2)}${discountText}
+        ${escapeHtml(tr("shareMetaItems"))} ${share.items_subtotal.toFixed(2)} ·
+        ${escapeHtml(tr("shareMetaTax"))} ${share.tax_share.toFixed(2)} ·
+        ${escapeHtml(tr("shareMetaSvc"))} ${share.service_charge_share.toFixed(2)} ·
+        ${escapeHtml(tr("shareMetaTip"))} ${share.tip_share.toFixed(2)}${discountText}
       </div>
       <ul class="share-items">${itemsMarkup}</ul>
     `;
@@ -810,7 +887,8 @@ async function refreshTripSettlement() {
     pill.innerHTML =
       `<strong>${escapeHtml(entry.receipt.merchant)}</strong> ` +
       `<span>${escapeHtml(entry.receipt.currency)} ${totalNum}</span> ` +
-      `<span style="color:var(--muted);">Paid by ${escapeHtml(entry.paid_by)}</span> ` +
+      `<span style="color:var(--muted);">${escapeHtml(tr("paidByInline"))} ` +
+      `${escapeHtml(entry.paid_by)}</span> ` +
       `<button title="Remove receipt">&times;</button>`;
     pill.querySelector("button").onclick = () => {
       state.tripReceipts = state.tripReceipts.filter((r) => r.receipt_id !== entry.receipt_id);
@@ -843,19 +921,30 @@ async function refreshTripSettlement() {
 
     const transfersHtml =
       group.transfers.length === 0
-        ? `<div class="reconcile-note">All balances are settled.</div>`
+        ? `<div class="reconcile-note">${escapeHtml(tr("allSettled"))}</div>`
         : group.transfers
             .map(
               (tx) => `
               <div class="transfer-row">
-                <span><strong>${escapeHtml(tx.from_diner)}</strong> pays <strong>${escapeHtml(tx.to_diner)}</strong></span>
-                <span class="transfer-amt">${escapeHtml(group.currency)} ${tx.amount.toFixed(2)}</span>
+                <span>
+                  <strong>${escapeHtml(tx.from_diner)}</strong>
+                  ${escapeHtml(tr("paysVerb"))}
+                  <strong>${escapeHtml(tx.to_diner)}</strong>
+                </span>
+                <span class="transfer-amt">
+                  ${escapeHtml(group.currency)} ${tx.amount.toFixed(2)}
+                </span>
               </div>`
             )
             .join("");
 
+    const heading = tr("ledgerMeta", {
+      currency: group.currency,
+      count: group.receipt_count,
+      total: group.total_spend.toFixed(2),
+    });
     box.innerHTML = `
-      <h4>${escapeHtml(group.currency)} Ledger · ${group.receipt_count} receipt(s) · Total ${escapeHtml(group.currency)} ${group.total_spend.toFixed(2)}</h4>
+      <h4>${escapeHtml(heading)}</h4>
       <div class="balances-row">${balancesHtml}</div>
       <div class="transfer-list">${transfersHtml}</div>
     `;
@@ -874,9 +963,15 @@ function renderWorkspace() {
 }
 
 /**
- * Bind DOM event listeners for diner management, inline edits, exports, and trip ledger.
+ * Bind DOM event listeners for language switching, edits, exports, and trip ledger.
  */
 function bindEvents() {
+  byId("langToggleBtn").onclick = () => {
+    state.lang = state.lang === "en" ? "zh" : "en";
+    saveLang(state.lang);
+    applyLanguage();
+  };
+
   byId("addDinerBtn").onclick = () => {
     const name = byId("newDinerInput").value.trim();
     if (!name || state.diners.includes(name)) {
@@ -895,12 +990,12 @@ function bindEvents() {
     const newId = `item_manual_${Date.now()}`;
     state.receipt.items.push({
       id: newId,
-      name: "New Item",
+      name: tr("manualItemName"),
       quantity: 1,
       unit_price: 0.0,
       line_total: 0.0,
       confidence: "high",
-      visual_note: "Added manually",
+      visual_note: tr("manualItemNote"),
     });
     state.assignments[newId] = new Set(state.diners);
     handleReauditAndSplit();
@@ -977,9 +1072,9 @@ function bindEvents() {
       return;
     }
     await navigator.clipboard.writeText(state.lastSplitText);
-    byId("copyBtn").textContent = "Copied";
+    byId("copyBtn").textContent = tr("copied");
     setTimeout(() => {
-      byId("copyBtn").textContent = "Copy Summary";
+      byId("copyBtn").textContent = tr("copySummary");
     }, COPY_FEEDBACK_MS);
   };
 
@@ -987,7 +1082,12 @@ function bindEvents() {
     if (!state.receipt || !state.lastSplitData) {
       return;
     }
-    downloadSplitCardPng(state.receipt, state.lastSplitData, Boolean(state.audit?.passed));
+    downloadSplitCardPng(
+      state.receipt,
+      state.lastSplitData,
+      Boolean(state.audit?.passed),
+      state.lang
+    );
   };
 
   byId("csvBtn").onclick = () => {
@@ -1002,9 +1102,9 @@ function bindEvents() {
       return;
     }
     await navigator.clipboard.writeText(state.lastTripText);
-    byId("copyTripBtn").textContent = "Copied";
+    byId("copyTripBtn").textContent = tr("copied");
     setTimeout(() => {
-      byId("copyTripBtn").textContent = "Copy Settlement";
+      byId("copyTripBtn").textContent = tr("copySettlement");
     }, COPY_FEEDBACK_MS);
   };
 
@@ -1042,6 +1142,7 @@ function bindEvents() {
 }
 
 bindEvents();
+applyLanguage();
 refreshHealth();
 loadSampleCards();
 if (state.tripReceipts.length > 0) {

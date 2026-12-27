@@ -946,3 +946,9 @@ pre {
   gap: 6px;
   margin-top: 12px;
 }
+
+.lang-btn {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+  background: var(--blue-soft);
+}
