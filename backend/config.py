@@ -19,7 +19,7 @@ EVAL_DIR = REPO_ROOT / "eval"
 
 # Application metadata
 APP_NAME = "SplitCheckLocal"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 
 # Upload guardrails and smartphone capture normalization bounds
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024

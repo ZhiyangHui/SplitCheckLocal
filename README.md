@@ -41,6 +41,8 @@ Full per-example screenshots, raw Pass-1 VisionPsy2 outputs, Pass-2 corrections,
 | 7. Real Photo: 6-Item Dining + Service + PB1 Tax (IDR) | `real_world` | FAIL (omitted `PB1` tax `-25,585`) | **Pass 2A footer tax recovery** | **AUTO-HEALED PASS (6/6)** (~3.8 s) |
 
 > **Real-World Open-Licensed Benchmark Attributions:** Sample 05 (`05_real_swiss_vat.jpg`) is from Wikimedia Commons (`File:ReceiptSwiss.jpg`, CC BY-SA 3.0); Samples 06 & 07 (`06_real_crumpled_cord.jpg`, `07_real_pb1_tax_cord.jpg`) are pre-redacted real receipts from Naver CLOVA `CORD-v2` (CC-BY-4.0).
+>
+> **Held-Out Generalization Check (`CORD-v2` validation split, 10 unseen real receipts):** **8/10 exact math pass** (4 auto-healed via multi-view/math reconciliation), **2/10 safely flagged for human review**, **0/10 silent split errors (0% silent error rate)**.
 
 ---
 
@@ -108,7 +110,7 @@ Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt
 | `backend/splitter.py` | Penny-exact single-receipt bill splitter |
 | `backend/settlement.py` | Multi-receipt trip ledger and currency-isolated minimum-transfer settler |
 | `backend/main.py` | FastAPI API and zero-build static frontend host |
-| `frontend/` | Offline HTML/CSS/JS UI (`index.html`, `styles.css`, `i18n.js`, `api.js`, `export.js`, `app.js`) |
+| `frontend/` | Offline HTML/CSS/JS UI (`index.html`, `styles.css`, `i18n.js`, `api.js`, `export.js`, `ledger.js`, `app.js`) |
 | `eval/run_eval.py` | Reproducible benchmark script writing `RESULTS.md` and `eval/eval_results.json` |
 | `tests/` | Offline `pytest` unit and FastAPI `TestClient` integration tests |
 | `samples/` | Four synthetic stress receipts (`01`–`04`), three CC-licensed real photos (`05`–`07`), and `ground_truth.json` |

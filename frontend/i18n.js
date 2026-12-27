@@ -63,6 +63,7 @@ export const TRANSLATIONS = {
 
     sec3Title: "3. Deterministic Math Audit & Line-Item Verification",
     addItem: "+ Add Item",
+    resetToAi: "Reset to AI",
     reauditMath: "Re-Audit Math",
     bannerHealedTitle: "Auto-Healed via Multi-View VisionPsy2 + Math Invariant Verification",
     bannerHealedDetTitle: "Auto-Healed via Deterministic Receipt Math Audit",
@@ -104,6 +105,7 @@ export const TRANSLATIONS = {
     copySummary: "Copy Summary",
     copied: "Copied",
     downloadPng: "Download PNG Card",
+    downloadProofPng: "Download Proof + Receipt",
     exportCsv: "Export CSV",
     reconciledSum: "Reconciled Sum:",
     grandTotalLabel: "Grand Total:",
@@ -127,6 +129,7 @@ export const TRANSLATIONS = {
     cardVerified: "MATH VERIFIED",
     cardReview: "REVIEW FLAGGED",
     cardTotalBar: "GRAND TOTAL (RECONCILED)",
+    proofReceiptCaption: "Redacted Receipt · Local VisionPsy2",
     copySplitHeader: "SplitCheckLocal Summary - {merchant}",
     copyTripHeader: "SplitCheckLocal Trip Settlement ({count} receipt(s))",
     reconcilePennyNote: "Adjusted {cents} cent(s) for exact reconciliation on: {diners}.",
@@ -206,6 +209,7 @@ export const TRANSLATIONS = {
 
     sec3Title: "3. 确定性数学自检与菜品明细核对",
     addItem: "+ 添加菜品",
+    resetToAi: "恢复识别原值",
     reauditMath: "重新核验",
     bannerHealedTitle: "已通过多视角 VisionPsy2 + 数学恒等式自动自愈",
     bannerHealedDetTitle: "已通过确定性收据数学审计自动自愈",
@@ -247,6 +251,7 @@ export const TRANSLATIONS = {
     copySummary: "复制分账文本",
     copied: "已复制",
     downloadPng: "下载分账图片",
+    downloadProofPng: "下载脱敏小票+分账合图",
     exportCsv: "导出 CSV",
     reconciledSum: "分摊合计：",
     grandTotalLabel: "小票总额：",
@@ -270,6 +275,7 @@ export const TRANSLATIONS = {
     cardVerified: "数学核验通过",
     cardReview: "需人工核对",
     cardTotalBar: "小票应付总额（精确对平）",
+    proofReceiptCaption: "本地脱敏小票原件 · 零云端上传",
     copySplitHeader: "SplitCheckLocal 分账清单 - {merchant}",
     copyTripHeader: "SplitCheckLocal 多单结账方案（共 {count} 张小票）",
     reconcilePennyNote: "已微调 {cents} 分以精确对平：{diners}。",
@@ -293,6 +299,11 @@ export const TRANSLATIONS = {
     pass2ShadowFailZh: "去阴影全图兜底重读仍未通过数学核验，已拒绝盲猜并交由人工确认。",
     pass2AmbiguousZh: "检测到 {count} 组同时满足数学恒等式的候选组合，拒绝盲猜并交由人工确认。",
     pass2ShadowAdoptedZh: "去阴影全图兜底重读已通过全部确定性数学恒等式校验。",
+    pass2ChargesPairZh:
+      "3 倍放大价格列在底部实测读回遗漏的服务费（{svc}）与税费（{tax}），补齐总额（{tot}）。",
+    pass2PhantomSubZh:
+      "一轮与 3 倍放大价格列全部菜品一致且匹配应付总额（{tot}），已自动修正未印出的偏差小计（{oldSub}）。",
+    pass2NotPrintedLabel: "（小票未印小计行）",
     visualNoteBlurred: "局部模糊/遮挡",
     visualNoteFaded: "字迹褪色",
     visualNoteStained: "存在污渍干扰",
@@ -446,6 +457,25 @@ export function localizeBackendText(lang, raw) {
   if (raw.includes("Shadow-normalized full re-read passed every deterministic math")) {
     return t(lang, "pass2ShadowAdoptedZh");
   }
+  const pairMatch = raw.match(
+    /observed omitted service \(([\d.]+)\) and tax \(([\d.]+)\) completing grand total \(([\d.]+)\)/
+  );
+  if (pairMatch) {
+    return t(lang, "pass2ChargesPairZh", {
+      svc: pairMatch[1],
+      tax: pairMatch[2],
+      tot: pairMatch[3],
+    });
+  }
+  const phantomSubMatch = raw.match(
+    /matched Total \(([\d.]+)\); replaced unprinted Pass-1 subtotal \(([\d.]+)\)/
+  );
+  if (phantomSubMatch) {
+    return t(lang, "pass2PhantomSubZh", {
+      tot: phantomSubMatch[1],
+      oldSub: phantomSubMatch[2],
+    });
+  }
   const lower = raw.trim().toLowerCase();
   if (["blurry", "blurred", "obscured", "ink blot", "partially obscured"].includes(lower)) {
     return t(lang, "visualNoteBlurred");
@@ -457,12 +487,14 @@ export function localizeBackendText(lang, raw) {
     return t(lang, "visualNoteStained");
   }
   return raw
+    .replace(/^service_charge:\s*/i, "服务费：")
     .replace(/^tax:\s*/i, "税费：")
     .replace(/^subtotal:\s*/i, "小计：")
     .replaceAll("(from 3x zoomed strip)", t(lang, "pass2FromStripLabel"))
     .replaceAll("(from 3x zoomed footer)", t(lang, "pass2FromFooterLabel"))
     .replaceAll("(extended price, not unit)", t(lang, "pass2ExtPriceLabel"))
-    .replaceAll("(already included in Total)", t(lang, "pass2TaxInclLabel"));
+    .replaceAll("(already included in Total)", t(lang, "pass2TaxInclLabel"))
+    .replaceAll("(not printed on receipt)", t(lang, "pass2NotPrintedLabel"));
 }
 
 /**

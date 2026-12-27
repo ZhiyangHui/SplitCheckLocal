@@ -1,14 +1,17 @@
 /**
  * Offline client-side export utilities for SplitCheckLocal.
- * Renders HiDPI PNG split summary cards via native HTML5 Canvas and generates
- * RFC-4180 CSV tables without any network calls or third-party libraries.
+ * Renders HiDPI PNG split summary cards and side-by-side redacted-receipt proof cards
+ * via native HTML5 Canvas, plus RFC-4180 CSV tables with zero third-party dependencies.
  */
 
 import { formatReconcileNote, t } from "/static/i18n.js";
 
 const CARD_WIDTH_PX = 820;
+const PROOF_RECEIPT_COL_PX = 380;
+const PROOF_GAP_PX = 24;
 const CARD_PADDING_PX = 36;
 const CARD_SCALE = 2;
+const SANS_FONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
 
 /**
  * Trigger a browser download for a Blob object with a sanitized filename.
@@ -52,6 +55,122 @@ function csvCell(value) {
 }
 
 /**
+ * Load an HTMLImageElement from a local or data URI asynchronously.
+ * @param {string} src Image URL or base64 data URI.
+ * @returns {Promise<HTMLImageElement>} Loaded image instance.
+ */
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Could not load receipt image for canvas export."));
+    img.src = src;
+  });
+}
+
+/**
+ * Draw the split-summary panel (header, badge, total bar, diner cards, footer note).
+ * @param {CanvasRenderingContext2D} ctx Scaled 2D canvas context.
+ * @param {number} offsetX Horizontal panel origin in CSS pixels.
+ * @param {number} panelW Panel width in CSS pixels.
+ * @param {Object} receipt ParsedReceipt object.
+ * @param {Object} splitData SplitResponse object.
+ * @param {boolean} auditPassed Whether deterministic math audit passed.
+ * @param {"en"|"zh"} lang Active UI locale.
+ * @param {string|null} footerNote Localized reconciliation or warning note.
+ */
+function drawSplitPanel(ctx, offsetX, panelW, receipt, splitData, auditPassed, lang, footerNote) {
+  const shares = splitData.shares || [];
+  const leftX = offsetX + CARD_PADDING_PX;
+  const innerW = panelW - CARD_PADDING_PX * 2;
+
+  ctx.fillStyle = "#e8eef6";
+  ctx.font = `700 22px ${SANS_FONT}`;
+  ctx.fillText(receipt.merchant || "SplitCheckLocal", leftX, 62);
+
+  ctx.fillStyle = "#8fa1b8";
+  ctx.font = `500 13px ${SANS_FONT}`;
+  ctx.fillText(t(lang, "cardSubtitle"), leftX, 86);
+
+  const badgeText = auditPassed ? t(lang, "cardVerified") : t(lang, "cardReview");
+  ctx.font = `700 12px ${SANS_FONT}`;
+  const pillW = Math.max(124, Math.ceil(ctx.measureText(badgeText).width) + 34);
+  const pillX = offsetX + panelW - CARD_PADDING_PX - pillW;
+  ctx.fillStyle = auditPassed ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.18)";
+  ctx.beginPath();
+  ctx.roundRect(pillX, 40, pillW, 30, 15);
+  ctx.fill();
+  ctx.fillStyle = auditPassed ? "#86efac" : "#fca5a5";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(badgeText, pillX + pillW / 2, 55);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+
+  // Grand total highlight bar
+  ctx.fillStyle = "#18202c";
+  ctx.beginPath();
+  ctx.roundRect(leftX, 106, innerW, 48, 10);
+  ctx.fill();
+
+  ctx.fillStyle = "#8fa1b8";
+  ctx.font = `600 13px ${SANS_FONT}`;
+  ctx.fillText(t(lang, "cardTotalBar"), leftX + 16, 135);
+
+  ctx.fillStyle = "#86efac";
+  ctx.font = "700 20px ui-monospace, Menlo, monospace";
+  const totalLabel = `${splitData.currency} ${Number(splitData.grand_total).toFixed(2)}`;
+  const totalWidth = ctx.measureText(totalLabel).width;
+  ctx.fillText(totalLabel, leftX + innerW - 16 - totalWidth, 137);
+
+  // Per-diner breakdown cards
+  let cursorY = 176;
+  shares.forEach((share) => {
+    ctx.fillStyle = "#18202c";
+    ctx.strokeStyle = "#253041";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(leftX, cursorY, innerW, 62, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#e8eef6";
+    ctx.font = `700 16px ${SANS_FONT}`;
+    ctx.fillText(share.diner, leftX + 16, cursorY + 26);
+
+    const detail =
+      `${t(lang, "shareMetaItems")} ${share.items_subtotal.toFixed(2)} · ` +
+      `${t(lang, "shareMetaTax")} ${share.tax_share.toFixed(2)} · ` +
+      `${t(lang, "shareMetaSvc")} ${share.service_charge_share.toFixed(2)} · ` +
+      `${t(lang, "shareMetaTip")} ${share.tip_share.toFixed(2)}` +
+      (share.discount_share > 0
+        ? ` · ${t(lang, "shareMetaDisc")} -${share.discount_share.toFixed(2)}`
+        : "");
+    ctx.fillStyle = "#8fa1b8";
+    ctx.font = `400 12px ${SANS_FONT}`;
+    ctx.fillText(detail, leftX + 16, cursorY + 48);
+
+    const amountText = `${splitData.currency} ${share.total_owed.toFixed(2)}`;
+    ctx.fillStyle = "#86efac";
+    ctx.font = "700 18px ui-monospace, Menlo, monospace";
+    const amountW = ctx.measureText(amountText).width;
+    ctx.fillText(amountText, leftX + innerW - 16 - amountW, cursorY + 38);
+
+    cursorY += 74;
+  });
+
+  if (footerNote) {
+    ctx.fillStyle = Number(splitData.unbalanced_delta || 0) !== 0 ? "#fbbf24" : "#8fa1b8";
+    ctx.font = `400 11.5px ${SANS_FONT}`;
+    let clipped = footerNote;
+    while (clipped.length > 8 && ctx.measureText(clipped).width > innerW) {
+      clipped = `${clipped.slice(0, -4)}...`;
+    }
+    ctx.fillText(clipped, leftX, cursorY + 14);
+  }
+}
+
+/**
  * Render and download a crisp HiDPI PNG split summary card for group chat sharing.
  * @param {Object} receipt ParsedReceipt currently displayed.
  * @param {Object} splitData SplitResponse returned by /api/split.
@@ -70,7 +189,6 @@ export function downloadSplitCardPng(receipt, splitData, auditPassed, lang = "en
   const ctx = canvas.getContext("2d");
   ctx.scale(CARD_SCALE, CARD_SCALE);
 
-  // Dark slate background card
   ctx.fillStyle = "#0b0f14";
   ctx.fillRect(0, 0, CARD_WIDTH_PX, baseHeight);
 
@@ -82,99 +200,104 @@ export function downloadSplitCardPng(receipt, splitData, auditPassed, lang = "en
   ctx.fill();
   ctx.stroke();
 
-  // Header brand and verification pill
-  const sansFont = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  ctx.fillStyle = "#e8eef6";
-  ctx.font = `700 22px ${sansFont}`;
-  ctx.fillText(receipt.merchant || "SplitCheckLocal", CARD_PADDING_PX, 62);
-
-  ctx.fillStyle = "#8fa1b8";
-  ctx.font = `500 13px ${sansFont}`;
-  ctx.fillText(t(lang, "cardSubtitle"), CARD_PADDING_PX, 86);
-
-  const badgeText = auditPassed ? t(lang, "cardVerified") : t(lang, "cardReview");
-  ctx.font = `700 12px ${sansFont}`;
-  const pillW = Math.max(124, Math.ceil(ctx.measureText(badgeText).width) + 34);
-  const pillX = CARD_WIDTH_PX - CARD_PADDING_PX - pillW;
-  ctx.fillStyle = auditPassed ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.18)";
-  ctx.beginPath();
-  ctx.roundRect(pillX, 40, pillW, 30, 15);
-  ctx.fill();
-  ctx.fillStyle = auditPassed ? "#86efac" : "#fca5a5";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(badgeText, pillX + pillW / 2, 55);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-
-  // Grand total bar
-  ctx.fillStyle = "#18202c";
-  ctx.beginPath();
-  ctx.roundRect(CARD_PADDING_PX, 106, CARD_WIDTH_PX - CARD_PADDING_PX * 2, 48, 10);
-  ctx.fill();
-
-  ctx.fillStyle = "#8fa1b8";
-  ctx.font = `600 13px ${sansFont}`;
-  ctx.fillText(t(lang, "cardTotalBar"), CARD_PADDING_PX + 16, 135);
-
-  ctx.fillStyle = "#86efac";
-  ctx.font = "700 20px ui-monospace, Menlo, monospace";
-  const totalLabel = `${splitData.currency} ${Number(splitData.grand_total).toFixed(2)}`;
-  const totalWidth = ctx.measureText(totalLabel).width;
-  ctx.fillText(totalLabel, CARD_WIDTH_PX - CARD_PADDING_PX - 16 - totalWidth, 137);
-
-  // Per-diner breakdown rows
-  let cursorY = 176;
-  shares.forEach((share) => {
-    ctx.fillStyle = "#18202c";
-    ctx.strokeStyle = "#253041";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(CARD_PADDING_PX, cursorY, CARD_WIDTH_PX - CARD_PADDING_PX * 2, 62, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#e8eef6";
-    ctx.font = `700 16px ${sansFont}`;
-    ctx.fillText(share.diner, CARD_PADDING_PX + 16, cursorY + 26);
-
-    const detail =
-      `${t(lang, "shareMetaItems")} ${share.items_subtotal.toFixed(2)} · ` +
-      `${t(lang, "shareMetaTax")} ${share.tax_share.toFixed(2)} · ` +
-      `${t(lang, "shareMetaSvc")} ${share.service_charge_share.toFixed(2)} · ` +
-      `${t(lang, "shareMetaTip")} ${share.tip_share.toFixed(2)}` +
-      (share.discount_share > 0
-        ? ` · ${t(lang, "shareMetaDisc")} -${share.discount_share.toFixed(2)}`
-        : "");
-    ctx.fillStyle = "#8fa1b8";
-    ctx.font = `400 12px ${sansFont}`;
-    ctx.fillText(detail, CARD_PADDING_PX + 16, cursorY + 48);
-
-    const amountText = `${splitData.currency} ${share.total_owed.toFixed(2)}`;
-    ctx.fillStyle = "#86efac";
-    ctx.font = "700 18px ui-monospace, Menlo, monospace";
-    const amountW = ctx.measureText(amountText).width;
-    ctx.fillText(amountText, CARD_WIDTH_PX - CARD_PADDING_PX - 16 - amountW, cursorY + 38);
-
-    cursorY += 74;
-  });
-
-  if (footerNote) {
-    ctx.fillStyle = Number(splitData.unbalanced_delta || 0) !== 0 ? "#fbbf24" : "#8fa1b8";
-    ctx.font = `400 11.5px ${sansFont}`;
-    const maxNoteWidth = CARD_WIDTH_PX - CARD_PADDING_PX * 2;
-    let clipped = footerNote;
-    while (clipped.length > 8 && ctx.measureText(clipped).width > maxNoteWidth) {
-      clipped = `${clipped.slice(0, -4)}...`;
-    }
-    ctx.fillText(clipped, CARD_PADDING_PX, cursorY + 14);
-  }
+  drawSplitPanel(ctx, 0, CARD_WIDTH_PX, receipt, splitData, auditPassed, lang, footerNote);
 
   canvas.toBlob((blob) => {
-    if (!blob) {
-      return;
+    if (blob) {
+      triggerDownload(blob, `splitcheck-${toSlug(receipt.merchant)}.png`);
     }
-    triggerDownload(blob, `splitcheck-${toSlug(receipt.merchant)}.png`);
+  }, "image/png");
+}
+
+/**
+ * Render and download a side-by-side proof PNG pairing the redacted receipt with the split card.
+ * @param {Object} receipt ParsedReceipt currently displayed.
+ * @param {Object} splitData SplitResponse returned by /api/split.
+ * @param {boolean} auditPassed Whether deterministic math audit passed.
+ * @param {string} receiptImgUrl Local redacted PNG data URI or receipt preview URL.
+ * @param {"en"|"zh"} [lang="en"] Active UI language for labels.
+ * @returns {Promise<void>}
+ */
+export async function downloadCombinedProofPng(
+  receipt,
+  splitData,
+  auditPassed,
+  receiptImgUrl,
+  lang = "en"
+) {
+  if (!receiptImgUrl) {
+    downloadSplitCardPng(receipt, splitData, auditPassed, lang);
+    return;
+  }
+
+  const shares = splitData.shares || [];
+  const footerNote = formatReconcileNote(lang, splitData);
+  const panelHeight = 200 + shares.length * 76 + (footerNote ? 34 : 0);
+  const totalHeight = Math.max(panelHeight, 520);
+  const totalWidth = PROOF_RECEIPT_COL_PX + PROOF_GAP_PX + CARD_WIDTH_PX;
+
+  const receiptImg = await loadImageElement(receiptImgUrl);
+  const canvas = document.createElement("canvas");
+  canvas.width = totalWidth * CARD_SCALE;
+  canvas.height = totalHeight * CARD_SCALE;
+
+  const ctx = canvas.getContext("2d");
+  ctx.scale(CARD_SCALE, CARD_SCALE);
+
+  ctx.fillStyle = "#0b0f14";
+  ctx.fillRect(0, 0, totalWidth, totalHeight);
+
+  // Outer frame spanning both redacted receipt preview and split summary panel
+  ctx.fillStyle = "#121821";
+  ctx.strokeStyle = "#253041";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(16, 16, totalWidth - 32, totalHeight - 32, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  // Left column: contained redacted receipt image inside a dark matte inset box
+  const boxX = 32;
+  const boxY = 36;
+  const boxW = PROOF_RECEIPT_COL_PX - 32;
+  const boxH = totalHeight - 98;
+  ctx.fillStyle = "#080b0f";
+  ctx.strokeStyle = "#253041";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxW, boxH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  const scale = Math.min((boxW - 16) / receiptImg.width, (boxH - 16) / receiptImg.height);
+  const drawW = receiptImg.width * scale;
+  const drawH = receiptImg.height * scale;
+  const drawX = boxX + (boxW - drawW) / 2;
+  const drawY = boxY + (boxH - drawH) / 2;
+  ctx.drawImage(receiptImg, drawX, drawY, drawW, drawH);
+
+  ctx.fillStyle = "#8fa1b8";
+  ctx.font = `500 11.5px ${SANS_FONT}`;
+  ctx.textAlign = "center";
+  ctx.fillText(t(lang, "proofReceiptCaption"), boxX + boxW / 2, totalHeight - 36);
+  ctx.textAlign = "left";
+
+  // Right column: reuse identical split breakdown panel
+  drawSplitPanel(
+    ctx,
+    PROOF_RECEIPT_COL_PX + PROOF_GAP_PX - 16,
+    CARD_WIDTH_PX,
+    receipt,
+    splitData,
+    auditPassed,
+    lang,
+    footerNote
+  );
+
+  canvas.toBlob((blob) => {
+    if (blob) {
+      triggerDownload(blob, `splitcheck-proof-${toSlug(receipt.merchant)}.png`);
+    }
   }, "image/png");
 }
 

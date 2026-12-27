@@ -80,3 +80,19 @@ def test_prepare_receipt_image_manual_rotation() -> None:
 
     assert summary.manual_rotation_deg == 90
     assert prepared.size == (800, 400)
+
+
+def test_crop_price_column_handles_bright_tabletop_margin() -> None:
+    """Ink-density framing should focus on receipt text even on a bright marble tabletop."""
+    canvas = Image.new("RGB", (900, 1200), (218, 214, 206))
+    draw = ImageDraw.Draw(canvas)
+    # Simulate narrow receipt printed in the middle third of a bright stone desk
+    for row in range(8):
+        y = 260 + row * 70
+        draw.rectangle([280, y, 470, y + 14], fill=(40, 40, 44))
+        draw.rectangle([540, y, 610, y + 14], fill=(40, 40, 44))
+
+    strip = crop_and_enhance_price_column(canvas)
+    assert strip.mode == "RGB"
+    assert strip.width > 120
+    assert strip.height > 300

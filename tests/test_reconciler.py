@@ -6,6 +6,7 @@ from backend.reconciler import (
     extract_json_block as _extract_json_block,
     normalize_currency_code,
     parse_price_array as _parse_price_array,
+    parse_receipt_payload,
     parse_single_item as _parse_single_item,
     reconcile_multiview_prices as _reconcile_multiview_prices,
     reconcile_qty_double_count as _reconcile_qty_double_count,
@@ -235,3 +236,93 @@ def test_reconciler_recovers_missing_footer_tax_observed_in_pass2() -> None:
     assert solved is not None
     assert step.action == "recovered_missing_footer_tax"
     assert solved.tax == 9997.5
+
+
+def test_parse_receipt_payload_extracts_inline_negative_discount_row() -> None:
+    """Negative-priced discount rows inside items must move to receipt.discount without doubling."""
+    payload = {
+        "merchant": "Bistro",
+        "currency": "IDR",
+        "items": [
+            {"name": "Tea", "quantity": 1, "unit_price": 30000, "line_total": 30000},
+            {"name": "Discount BCA 15%", "quantity": 1, "unit_price": 0, "line_total": -4500},
+        ],
+        "subtotal": 25500,
+        "discount": 4500,
+        "total": 25500,
+    }
+    receipt = parse_receipt_payload(payload)
+
+    assert len(receipt.items) == 1
+    assert receipt.items[0].name == "Tea"
+    assert receipt.discount == 4500.0
+
+
+def test_reconciler_chains_subtotal_fix_and_footer_tax_recovery() -> None:
+    """Chained recovery must fix a disputed item price AND recover omitted footer tax together."""
+    raw = ParsedReceipt(
+        merchant="Dining Hall",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Pasta", quantity=1, unit_price=70500, line_total=70500),
+            ReceiptItem(id="item_2", name="Tea", quantity=2, unit_price=46000, line_total=92000),
+        ],
+        subtotal=116500,
+        service_charge=6990,
+        tax=0.0,
+        total=135839,
+    )
+    # Pass 2 fixes Tea (92000 -> 46000) and observes omitted 10% tax 12349 in footer
+    pass2 = [70500.0, 46000.0, 116500.0, 6990.0, 12349.0, 135839.0]
+    solved, step = _reconcile_multiview_prices(raw, pass2)
+
+    assert solved is not None
+    assert step.action == "unique_math_verified_correction"
+    assert solved.items[1].line_total == 46000.0
+    assert solved.tax == 12349.0
+
+
+def test_reconciler_recovers_missing_service_and_tax_pair_from_footer() -> None:
+    """When both service_charge and tax were omitted, unique Pass-2 footer pair recovers both."""
+    raw = ParsedReceipt(
+        merchant="Bistro",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Pasta", quantity=1, unit_price=261000, line_total=261000)
+        ],
+        subtotal=261000,
+        service_charge=0.0,
+        tax=0.0,
+        total=304326,
+    )
+    pass2 = [261000.0, 261000.0, 15660.0, 27666.0, 304326.0]
+    solved, step = _reconcile_multiview_prices(raw, pass2)
+
+    assert solved is not None
+    assert step.action == "recovered_missing_footer_charges"
+    assert solved.service_charge == 15660.0
+    assert solved.tax == 27666.0
+
+
+def test_reconciler_corrects_phantom_subtotal_on_no_subtotal_receipt() -> None:
+    """Unprinted hallucinated subtotal must auto-correct when items agree and match Total."""
+    raw = ParsedReceipt(
+        merchant="Bakery",
+        currency="IDR",
+        items=[
+            ReceiptItem(
+                id="item_1", name="Bread A", quantity=1, unit_price=30500, line_total=30500
+            ),
+            ReceiptItem(
+                id="item_2", name="Bread B", quantity=1, unit_price=50000, line_total=50000
+            ),
+        ],
+        subtotal=69000,
+        total=80500,
+    )
+    # Strip shows only item prices, Total 80500, Cash 100000, Change 19500 (no 69000 anywhere)
+    solved, step = _reconcile_multiview_prices(raw, [30500.0, 50000.0, 80500.0, 100000.0, 19500.0])
+
+    assert solved is not None
+    assert step.action == "corrected_phantom_subtotal"
+    assert solved.subtotal == 80500.0

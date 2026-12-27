@@ -18,6 +18,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+import httpx
 from PIL import Image
 
 from backend.config import load_settings
@@ -54,44 +55,45 @@ async def process_batch(
     per_receipt: list[dict] = []
     trip_entries: list[TripReceiptEntry] = []
 
-    for idx, path in enumerate(image_paths, start=1):
-        logger.info("[%d/%d] Processing %s ...", idx, len(image_paths), path.name)
-        img = Image.open(path)
-        img.load()
-        analysis = await analyze_receipt_image(img, settings)
+    async with httpx.AsyncClient(timeout=settings.inference_timeout_s) as http_client:
+        for idx, path in enumerate(image_paths, start=1):
+            logger.info("[%d/%d] Processing %s ...", idx, len(image_paths), path.name)
+            img = Image.open(path)
+            img.load()
+            analysis = await analyze_receipt_image(img, settings, http_client=http_client)
 
-        split_res = compute_split(
-            SplitRequest(
-                receipt=analysis.final_receipt,
-                diners=diners,
-                assignments=[],
-                extra_split_mode="proportional",
+            split_res = compute_split(
+                SplitRequest(
+                    receipt=analysis.final_receipt,
+                    diners=diners,
+                    assignments=[],
+                    extra_split_mode="proportional",
+                )
             )
-        )
-        trip_entries.append(
-            TripReceiptEntry(
-                receipt_id=f"batch_{idx}",
-                paid_by=paid_by,
-                receipt=analysis.final_receipt,
-                diners=diners,
-                assignments=[],
-                extra_split_mode="proportional",
+            trip_entries.append(
+                TripReceiptEntry(
+                    receipt_id=f"batch_{idx}",
+                    paid_by=paid_by,
+                    receipt=analysis.final_receipt,
+                    diners=diners,
+                    assignments=[],
+                    extra_split_mode="proportional",
+                )
             )
-        )
-        per_receipt.append(
-            {
-                "file": str(path),
-                "merchant": analysis.final_receipt.merchant,
-                "currency": analysis.final_receipt.currency,
-                "grand_total": split_res.grand_total,
-                "pass2_triggered": analysis.second_pass_triggered,
-                "math_passed": analysis.final_audit.passed,
-                "needs_human_review": analysis.needs_human_review,
-                "sensitive_fields": analysis.sensitive_fields,
-                "latency_ms": analysis.total_latency_ms,
-                "shares": [share.model_dump() for share in split_res.shares],
-            }
-        )
+            per_receipt.append(
+                {
+                    "file": str(path),
+                    "merchant": analysis.final_receipt.merchant,
+                    "currency": analysis.final_receipt.currency,
+                    "grand_total": split_res.grand_total,
+                    "pass2_triggered": analysis.second_pass_triggered,
+                    "math_passed": analysis.final_audit.passed,
+                    "needs_human_review": analysis.needs_human_review,
+                    "sensitive_fields": analysis.sensitive_fields,
+                    "latency_ms": analysis.total_latency_ms,
+                    "shares": [share.model_dump() for share in split_res.shares],
+                }
+            )
 
     settlement = compute_trip_settlement(TripSettlementRequest(receipts=trip_entries))
     return {

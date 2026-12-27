@@ -20,6 +20,7 @@ def test_static_frontend_assets_served() -> None:
         "/static/i18n.js",
         "/static/api.js",
         "/static/export.js",
+        "/static/ledger.js",
         "/static/app.js",
     ]:
         response = client.get(path)

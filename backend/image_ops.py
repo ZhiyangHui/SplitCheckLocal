@@ -45,6 +45,10 @@ SHADOW_BLUR_RADIUS_PX = 24
 FULL_ENHANCE_MIN_WIDTH_PX = 960
 FULL_ENHANCE_UPSCALE_CAP = 1.8
 FULL_ENHANCE_CONTRAST = 1.65
+INK_DARK_DELTA_THRESHOLD = 28
+INK_MIN_DARK_FRACTION = 0.015
+INK_MIN_SPAN_RATIO = 0.30
+INK_COL_RIGHT_PAD_PX = 18
 
 
 @dataclass(frozen=True)
@@ -236,8 +240,53 @@ def prepare_receipt_image(
     return output_img, summary
 
 
+def _find_ink_x_bounds(img: Image.Image) -> tuple[int, int]:
+    """Locate the horizontal pixel span of printed receipt ink even on bright tabletops.
+
+    Args:
+        img: Trimmed receipt RGB image.
+
+    Returns:
+        Tuple of (ink_left, ink_right) in pixel coordinates, falling back to (0, width).
+    """
+    width, height = img.size
+    if width < MIN_TRIM_IMAGE_SIDE_PX or height < MIN_TRIM_IMAGE_SIDE_PX:
+        return 0, width
+
+    gray = ImageOps.grayscale(img)
+    thumb_w = min(width, FOREGROUND_SCAN_MAX_WIDTH_PX)
+    thumb_h = max(1, int(height * (thumb_w / width)))
+    small = gray.resize((thumb_w, thumb_h), Image.Resampling.BILINEAR)
+    bg = small.filter(ImageFilter.GaussianBlur(radius=6))
+    s_px = small.load()
+    b_px = bg.load()
+
+    y_start = int(thumb_h * PRICE_COL_Y_START_RATIO)
+    y_end = max(y_start + 1, int(thumb_h * PRICE_COL_Y_END_RATIO))
+    band_h = y_end - y_start
+    ink_cols = [
+        x
+        for x in range(thumb_w)
+        if sum(
+            1
+            for y in range(y_start, y_end)
+            if (b_px[x, y] - s_px[x, y]) >= INK_DARK_DELTA_THRESHOLD
+        )
+        >= max(2, int(band_h * INK_MIN_DARK_FRACTION))
+    ]
+    if not ink_cols:
+        return 0, width
+
+    scale_x = width / thumb_w
+    left = max(0, int(ink_cols[0] * scale_x))
+    right = min(width, int((ink_cols[-1] + 1) * scale_x) + INK_COL_RIGHT_PAD_PX)
+    if (right - left) < width * INK_MIN_SPAN_RATIO:
+        return 0, width
+    return left, right
+
+
 def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
-    """Auto-trim dark borders, crop the right price strip, upscale, and sharpen strokes.
+    """Auto-trim borders, locate printed ink span, crop right price strip, and sharpen.
 
     Args:
         img: Original or normalized full receipt PIL image.
@@ -247,10 +296,15 @@ def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
     """
     framed = trim_receipt_foreground(img)
     width, height = framed.size
+    ink_left, ink_right = _find_ink_x_bounds(framed)
+    ink_span = ink_right - ink_left
+    x_start = max(0, int(ink_left + ink_span * PRICE_COL_X_START_RATIO))
+    x_end = min(width, max(x_start + 16, int(ink_left + ink_span * PRICE_COL_X_END_RATIO)))
+
     crop_box = (
-        int(width * PRICE_COL_X_START_RATIO),
+        x_start,
         int(height * PRICE_COL_Y_START_RATIO),
-        int(width * PRICE_COL_X_END_RATIO),
+        x_end,
         int(height * PRICE_COL_Y_END_RATIO),
     )
     strip = framed.crop(crop_box)

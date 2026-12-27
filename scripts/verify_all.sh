@@ -33,6 +33,7 @@ echo "=== 4. Frontend JavaScript syntax ==="
 node --check frontend/i18n.js
 node --check frontend/api.js
 node --check frontend/export.js
+node --check frontend/ledger.js
 node --check frontend/app.js
 echo "PASS: frontend JS syntax"
 

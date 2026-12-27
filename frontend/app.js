@@ -12,9 +12,9 @@ import {
   fetchSamples,
   reauditReceipt,
   requestSplit,
-  requestTripSettlement,
 } from "/static/api.js";
 import {
+  downloadCombinedProofPng,
   downloadDataUrlPng,
   downloadSplitCardPng,
   downloadSplitCsv,
@@ -28,40 +28,18 @@ import {
   saveLang,
   t,
 } from "/static/i18n.js";
+import {
+  loadSessionState,
+  persistSessionState,
+  renderTripLedgerSection,
+} from "/static/ledger.js";
 
-// Default table diners and localStorage keys for browser session persistence
+// Default table diners and copy feedback duration
 const DEFAULT_DINERS = ["Alice", "Bob", "Charlie"];
-const STORAGE_KEY_DINERS = "splitcheck_diners_v1";
-const STORAGE_KEY_TRIP = "splitcheck_trip_v1";
 const COPY_FEEDBACK_MS = 1400;
 const TOTAL_INPUT_IDS = ["fSubtotal", "fTax", "fService", "fTip", "fDiscount", "fTotal"];
 
-/**
- * Safely parse a JSON value from localStorage with fallback on missing or corrupt data.
- * @param {string} key Storage key.
- * @param {any} fallback Default value when unavailable.
- * @returns {any} Restored value or fallback.
- */
-function loadStoredJson(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-/**
- * Persist diners and multi-receipt trip ledger into browser localStorage.
- */
-function persistSessionState() {
-  try {
-    localStorage.setItem(STORAGE_KEY_DINERS, JSON.stringify(state.diners));
-    localStorage.setItem(STORAGE_KEY_TRIP, JSON.stringify(state.tripReceipts));
-  } catch {
-    // Ignore quota or private-mode storage errors
-  }
-}
+const restored = loadSessionState(DEFAULT_DINERS);
 
 // Centralized client-side state updated only by controller handlers
 const state = {
@@ -79,11 +57,11 @@ const state = {
   analysis: null,
   receipt: null,
   audit: null,
-  diners: loadStoredJson(STORAGE_KEY_DINERS, [...DEFAULT_DINERS]),
+  diners: restored.diners,
   assignments: {},
   lastSplitData: null,
   lastSplitText: "",
-  tripReceipts: loadStoredJson(STORAGE_KEY_TRIP, []),
+  tripReceipts: restored.tripReceipts,
   lastTripText: "",
 };
 
@@ -650,7 +628,7 @@ function renderDiners() {
       }
       state.diners = state.diners.filter((entry) => entry !== name);
       Object.values(state.assignments).forEach((assignedSet) => assignedSet.delete(name));
-      persistSessionState();
+      persistSessionState(state.diners, state.tripReceipts);
       renderWorkspace();
     };
     list.appendChild(chip);
@@ -985,132 +963,24 @@ async function addCurrentReceiptToTrip() {
     assignments: buildAssignmentsPayload(),
     extra_split_mode: byId("extraMode").value,
   });
-  persistSessionState();
+  persistSessionState(state.diners, state.tripReceipts);
 
   await refreshTripSettlement();
 }
 
 /**
- * Format a localized plain-text trip settlement summary for clipboard sharing.
- * @param {Object} data TripSettlementResponse from /api/settle.
- * @returns {string} Localized settlement instructions.
- */
-function formatLocalizedTripText(data) {
-  if (state.lang === "en") {
-    return data.summary_text;
-  }
-  const lines = [
-    tr("copyTripHeader", { count: data.receipt_count }),
-    "==============================================",
-  ];
-  data.settlements.forEach((group) => {
-    lines.push(
-      tr("ledgerMeta", {
-        currency: group.currency,
-        count: group.receipt_count,
-        total: group.total_spend.toFixed(2),
-      })
-    );
-    if (group.transfers.length === 0) {
-      lines.push(`  ${tr("allSettled")}`);
-    } else {
-      group.transfers.forEach((tx) => {
-        lines.push(
-          `  ${tx.from_diner} ${tr("paysVerb")} ${tx.to_diner}: ` +
-            `${group.currency} ${tx.amount.toFixed(2)}`
-        );
-      });
-    }
-  });
-  return lines.join("\n");
-}
-
-/**
- * Call POST /api/settle and render per-currency net balances and transfer cards.
+ * Render Section 5 via ledger.js and store the localized plain-text settlement summary.
  * @returns {Promise<void>}
  */
 async function refreshTripSettlement() {
-  const section = byId("tripSection");
-  if (state.tripReceipts.length === 0) {
-    section.style.display = "none";
-    state.lastTripText = "";
-    return;
-  }
-
-  section.style.display = "block";
-  const listEl = byId("tripReceiptsList");
-  listEl.innerHTML = "";
-
-  state.tripReceipts.forEach((entry) => {
-    const totalNum = Number(entry.receipt.total || 0).toFixed(2);
-    const pill = document.createElement("span");
-    pill.className = "trip-pill";
-    pill.innerHTML =
-      `<strong>${escapeHtml(entry.receipt.merchant)}</strong> ` +
-      `<span>${escapeHtml(entry.receipt.currency)} ${totalNum}</span> ` +
-      `<span style="color:var(--muted);">${escapeHtml(tr("paidByInline"))} ` +
-      `${escapeHtml(entry.paid_by)}</span> ` +
-      `<button title="Remove receipt">&times;</button>`;
-    pill.querySelector("button").onclick = () => {
-      state.tripReceipts = state.tripReceipts.filter((r) => r.receipt_id !== entry.receipt_id);
-      persistSessionState();
+  state.lastTripText = await renderTripLedgerSection({
+    lang: state.lang,
+    tripReceipts: state.tripReceipts,
+    onRemoveReceipt: (receiptId) => {
+      state.tripReceipts = state.tripReceipts.filter((r) => r.receipt_id !== receiptId);
+      persistSessionState(state.diners, state.tripReceipts);
       refreshTripSettlement();
-    };
-    listEl.appendChild(pill);
-  });
-
-  const data = await requestTripSettlement({ receipts: state.tripReceipts });
-  state.lastTripText = formatLocalizedTripText(data);
-
-  const body = byId("tripSettlementBody");
-  body.innerHTML = "";
-
-  data.settlements.forEach((group) => {
-    const box = document.createElement("div");
-    box.className = "currency-box";
-
-    const balancesHtml = group.balances
-      .map((bal) => {
-        const cls =
-          bal.net_balance > 0.005 ? "bal-pos" : bal.net_balance < -0.005 ? "bal-neg" : "";
-        const sign = bal.net_balance >= 0 ? "+" : "";
-        return (
-          `<span class="bal-chip ${cls}">` +
-          `${escapeHtml(bal.diner)}: ${sign}${bal.net_balance.toFixed(2)}</span>`
-        );
-      })
-      .join("");
-
-    const transfersHtml =
-      group.transfers.length === 0
-        ? `<div class="reconcile-note">${escapeHtml(tr("allSettled"))}</div>`
-        : group.transfers
-            .map(
-              (tx) => `
-              <div class="transfer-row">
-                <span>
-                  <strong>${escapeHtml(tx.from_diner)}</strong>
-                  ${escapeHtml(tr("paysVerb"))}
-                  <strong>${escapeHtml(tx.to_diner)}</strong>
-                </span>
-                <span class="transfer-amt">
-                  ${escapeHtml(group.currency)} ${tx.amount.toFixed(2)}
-                </span>
-              </div>`
-            )
-            .join("");
-
-    const heading = tr("ledgerMeta", {
-      currency: group.currency,
-      count: group.receipt_count,
-      total: group.total_spend.toFixed(2),
-    });
-    box.innerHTML = `
-      <h4>${escapeHtml(heading)}</h4>
-      <div class="balances-row">${balancesHtml}</div>
-      <div class="transfer-list">${transfersHtml}</div>
-    `;
-    body.appendChild(box);
+    },
   });
 }
 
@@ -1170,7 +1040,7 @@ function bindReceiptControls() {
     }
     state.diners.push(name);
     byId("newDinerInput").value = "";
-    persistSessionState();
+    persistSessionState(state.diners, state.tripReceipts);
     renderWorkspace();
   };
 
@@ -1223,6 +1093,13 @@ function bindReceiptControls() {
     btn.onclick = () => applyQuickTipPct(Number(btn.dataset.pct));
   });
 
+  byId("resetAiBtn").onclick = () => {
+    if (!state.analysis) {
+      return;
+    }
+    applyAnalysisResult(state.analysis);
+  };
+
   byId("reauditBtn").onclick = handleReauditAndSplit;
   TOTAL_INPUT_IDS.forEach((id) => {
     byId(id).addEventListener("change", handleReauditAndSplit);
@@ -1262,6 +1139,24 @@ function bindExportAndUploadEvents() {
     }
   };
 
+  byId("proofPngBtn").onclick = async () => {
+    if (!state.receipt || !state.lastSplitData) {
+      return;
+    }
+    const imgUrl = state.analysis?.redacted_preview_data_url || state.originalPreviewUrl;
+    try {
+      await downloadCombinedProofPng(
+        state.receipt,
+        state.lastSplitData,
+        Boolean(state.audit?.passed),
+        imgUrl,
+        state.lang
+      );
+    } catch (err) {
+      showError(`${tr("analysisFailed")} ${err.message}`);
+    }
+  };
+
   byId("csvBtn").onclick = () => {
     if (state.receipt && state.lastSplitData) {
       downloadSplitCsv(state.receipt, state.lastSplitData);
@@ -1285,7 +1180,7 @@ function bindExportAndUploadEvents() {
 
   byId("clearTripBtn").onclick = () => {
     state.tripReceipts = [];
-    persistSessionState();
+    persistSessionState(state.diners, state.tripReceipts);
     refreshTripSettlement();
   };
 
