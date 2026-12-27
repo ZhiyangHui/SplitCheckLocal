@@ -14,9 +14,15 @@ def _make_sample_receipt() -> ParsedReceipt:
         merchant="Night Owl Ramen",
         currency="USD",
         items=[
-            ReceiptItem(id="item_1", name="Ramen A", quantity=1, unit_price=18.80, line_total=18.80),
-            ReceiptItem(id="item_2", name="Ramen B", quantity=1, unit_price=17.50, line_total=17.50),
-            ReceiptItem(id="item_3", name="Gyoza", quantity=2, unit_price=8.60, line_total=17.20),
+            ReceiptItem(
+                id="item_1", name="Ramen A", quantity=1, unit_price=18.80, line_total=18.80
+            ),
+            ReceiptItem(
+                id="item_2", name="Ramen B", quantity=1, unit_price=17.50, line_total=17.50
+            ),
+            ReceiptItem(
+                id="item_3", name="Gyoza", quantity=2, unit_price=8.60, line_total=17.20
+            ),
         ],
         subtotal=53.50,
         tax=4.55,

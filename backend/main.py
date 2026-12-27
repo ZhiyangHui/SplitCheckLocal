@@ -1,7 +1,7 @@
 """FastAPI application entry point for SplitCheckLocal.
 
 Exposes REST endpoints for local VisionPsy2-850M receipt analysis, deterministic math
-re-auditing, and penny-exact group splitting while serving the zero-build offline UI.
+re-auditing, penny-exact group splitting, multi-receipt settlement, and footer redaction.
 """
 
 from __future__ import annotations
@@ -27,7 +27,11 @@ from PIL import Image, UnidentifiedImageError
 from backend.config import (
     APP_NAME,
     APP_VERSION,
+    DEFAULT_FOOTER_REDACT_START_RATIO,
     FRONTEND_DIR,
+    MAX_FOOTER_REDACT_RATIO,
+    MAX_UPLOAD_BYTES,
+    MIN_FOOTER_REDACT_RATIO,
     SAMPLES_DIR,
     VALID_ROTATION_DEGREES,
     AppSettings,
@@ -35,7 +39,7 @@ from backend.config import (
 )
 from backend.image_ops import prepare_receipt_image, register_heif_support
 from backend.math_audit import audit_receipt
-from backend.privacy import DEFAULT_FOOTER_REDACT_START_RATIO, redact_receipt_to_data_url
+from backend.privacy import redact_receipt_to_data_url
 from backend.schemas import (
     AnalyzeReceiptResponse,
     HealthResponse,
@@ -105,15 +109,49 @@ def _load_samples_meta() -> list[dict]:
     return json.loads(gt_path.read_text(encoding="utf-8"))
 
 
+async def _read_uploaded_image(file: UploadFile, rotate: int) -> Image.Image:
+    """Validate rotation, enforce upload size cap, and decode an uploaded PIL image.
+
+    Args:
+        file: FastAPI UploadFile submitted by the client.
+        rotate: Requested clockwise rotation degrees.
+
+    Returns:
+        Loaded PIL Image with original EXIF metadata preserved.
+
+    Raises:
+        HTTPException: 400 for invalid rotation/empty/corrupt file, 413 if oversized.
+    """
+    if rotate not in VALID_ROTATION_DEGREES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid rotate={rotate}; must be one of {VALID_ROTATION_DEGREES}.",
+        )
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded receipt file is empty.")
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.",
+        )
+
+    try:
+        # Preserve raw EXIF tags until prepare_receipt_image() applies exif_transpose
+        img = Image.open(io.BytesIO(raw_bytes))
+        img.load()
+        return img
+    except (UnidentifiedImageError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
+
+
 @app.get("/", include_in_schema=False)
 async def serve_index() -> FileResponse:
     """Serve the self-contained offline HTML interface.
 
     Returns:
         FileResponse pointing to frontend/index.html.
-
-    Raises:
-        HTTPException: 404 if frontend/index.html is missing.
     """
     index_path = FRONTEND_DIR / "index.html"
     if not index_path.exists():
@@ -147,52 +185,29 @@ async def list_samples() -> list[SampleReceiptMeta]:
     Returns:
         List of SampleReceiptMeta items matching samples/ground_truth.json.
     """
-    items = _load_samples_meta()
     return [
-        SampleReceiptMeta(
-            **item,
-            image_url=f"/samples/{item['filename']}",
-        )
-        for item in items
+        SampleReceiptMeta(**item, image_url=f"/samples/{item['filename']}")
+        for item in _load_samples_meta()
     ]
 
 
 @app.post("/api/analyze", response_model=AnalyzeReceiptResponse)
 async def analyze_uploaded_receipt(
     file: UploadFile = File(...),
-    rotate: int = Query(default=0, description="Extra clockwise rotation degrees (0, 90, 180, 270)"),
+    rotate: int = Query(default=0, description="Extra clockwise rotation (0, 90, 180, 270)"),
     settings: AppSettings = Depends(get_settings),
 ) -> AnalyzeReceiptResponse:
     """Analyze a user-uploaded receipt image through local VisionPsy2 and math audit.
 
     Args:
-        file: Uploaded multipart image file (PNG, JPEG, or WebP).
+        file: Uploaded multipart image file (PNG, JPEG, WebP, or HEIC).
         rotate: Optional clockwise rotation in degrees if EXIF orientation was stripped.
         settings: Injected application settings.
 
     Returns:
         AnalyzeReceiptResponse containing raw and reconciled receipt data.
-
-    Raises:
-        HTTPException: 400 for invalid rotation or corrupt image, 503 if llama-server fails.
     """
-    if rotate not in VALID_ROTATION_DEGREES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid rotate={rotate}; must be one of {VALID_ROTATION_DEGREES}.",
-        )
-
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded receipt file is empty.")
-
-    try:
-        # Preserve raw EXIF tags until prepare_receipt_image() applies exif_transpose
-        img = Image.open(io.BytesIO(raw_bytes))
-        img.load()
-    except (UnidentifiedImageError, OSError) as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
-
+    img = await _read_uploaded_image(file, rotate)
     try:
         return await analyze_receipt_image(img, settings, rotate_clockwise_deg=rotate)
     except httpx.HTTPError as exc:
@@ -216,12 +231,8 @@ async def analyze_sample_receipt(
 
     Returns:
         AnalyzeReceiptResponse with Pass-1 raw data and any Pass-2 reconciliation.
-
-    Raises:
-        HTTPException: 404 if sample is missing, 503 if local llama-server fails.
     """
-    samples = _load_samples_meta()
-    match = next((sample for sample in samples if sample["id"] == sample_id), None)
+    match = next((s for s in _load_samples_meta() if s["id"] == sample_id), None)
     if not match:
         raise HTTPException(status_code=404, detail=f"Sample '{sample_id}' not found.")
 
@@ -229,7 +240,9 @@ async def analyze_sample_receipt(
     if not img_path.exists():
         raise HTTPException(status_code=404, detail=f"Sample image missing: {img_path.name}")
 
-    img = Image.open(img_path).convert("RGB")
+    # Preserve EXIF orientation tags consistently with uploaded smartphone photos
+    img = Image.open(img_path)
+    img.load()
     try:
         return await analyze_receipt_image(img, settings)
     except httpx.HTTPError as exc:
@@ -262,9 +275,6 @@ async def split_receipt(req: SplitRequest) -> SplitResponse:
 
     Returns:
         SplitResponse with per-diner totals and summary text.
-
-    Raises:
-        HTTPException: 400 if diner list is empty or invalid.
     """
     try:
         return compute_split(req)
@@ -281,9 +291,6 @@ async def settle_trip(req: TripSettlementRequest) -> TripSettlementResponse:
 
     Returns:
         TripSettlementResponse with per-currency balances and transfer instructions.
-
-    Raises:
-        HTTPException: 400 if receipts list is empty or any payer is invalid.
     """
     try:
         return compute_trip_settlement(req)
@@ -295,10 +302,14 @@ async def settle_trip(req: TripSettlementRequest) -> TripSettlementResponse:
 async def redact_uploaded_receipt(
     file: UploadFile = File(...),
     mode: str = Query(default="blur", pattern="^(blur|solid)$"),
-    start_ratio: float = Query(default=DEFAULT_FOOTER_REDACT_START_RATIO, ge=0.40, le=0.95),
+    start_ratio: float = Query(
+        default=DEFAULT_FOOTER_REDACT_START_RATIO,
+        ge=MIN_FOOTER_REDACT_RATIO,
+        le=MAX_FOOTER_REDACT_RATIO,
+    ),
     rotate: int = Query(default=0),
 ) -> RedactResponse:
-    """Locally mask the lower payment/footer band of an uploaded receipt before group sharing.
+    """Locally mask the lower payment/footer band of an uploaded receipt before sharing.
 
     Args:
         file: Uploaded receipt image (PNG, JPEG, WebP, or HEIC).
@@ -308,26 +319,8 @@ async def redact_uploaded_receipt(
 
     Returns:
         RedactResponse holding a PNG data URL of the locally redacted receipt.
-
-    Raises:
-        HTTPException: 400 if rotation or image file is invalid.
     """
-    if rotate not in VALID_ROTATION_DEGREES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid rotate={rotate}; must be one of {VALID_ROTATION_DEGREES}.",
-        )
-
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded receipt file is empty.")
-
-    try:
-        img = Image.open(io.BytesIO(raw_bytes))
-        img.load()
-    except (UnidentifiedImageError, OSError) as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid image file: {exc}") from exc
-
+    img = await _read_uploaded_image(file, rotate)
     prepared, _ = prepare_receipt_image(img, rotate_clockwise_deg=rotate)
     redacted_url = redact_receipt_to_data_url(prepared, start_ratio=start_ratio, mode=mode)
     return RedactResponse(

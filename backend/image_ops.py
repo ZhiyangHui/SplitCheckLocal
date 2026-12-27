@@ -14,27 +14,10 @@ import logging
 
 from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
 
-logger = logging.getLogger(__name__)
-
-
-def register_heif_support() -> bool:
-    """Enable native HEIC/HEIF smartphone photo decoding in Pillow if pillow-heif is installed.
-
-    Returns:
-        True if HEIF/HEIC decoding was registered, False if pillow-heif is unavailable.
-    """
-    try:
-        import pillow_heif
-
-        pillow_heif.register_heif_opener()
-        return True
-    except ImportError:
-        logger.info("pillow-heif not installed; HEIC/HEIF uploads will be unavailable.")
-        return False
-
 from backend.config import (
     AUTOCONTRAST_CUTOFF_PERCENT,
     CONTRAST_ENHANCE_FACTOR,
+    EXIF_ORIENTATION_TAG,
     LARGE_STRIP_UPSCALE_FACTOR,
     MAX_INPUT_LONG_EDGE_PX,
     PRICE_COL_X_END_RATIO,
@@ -48,11 +31,16 @@ from backend.config import (
     UNSHARP_THRESHOLD,
 )
 
+logger = logging.getLogger(__name__)
+
 # Foreground paper-trimming thresholds (0-255 grayscale luminance scale)
 DARK_BORDER_LUMA_THRESHOLD = 115
 FOREGROUND_ACTIVE_FRACTION = 0.25
 FOREGROUND_MIN_SPAN_RATIO = 0.40
 FOREGROUND_TRIM_PADDING_PX = 8
+FOREGROUND_SCAN_MAX_WIDTH_PX = 200
+MIN_TRIM_IMAGE_SIDE_PX = 64
+MIN_BORDER_TRIM_RATIO = 0.03
 SHADOW_BLUR_RADIUS_PX = 24
 FULL_ENHANCE_MIN_WIDTH_PX = 960
 FULL_ENHANCE_UPSCALE_CAP = 1.8
@@ -80,6 +68,22 @@ class PreprocessSummary:
     resized: bool
 
 
+def register_heif_support() -> bool:
+    """Enable native HEIC/HEIF smartphone photo decoding in Pillow if installed.
+
+    Returns:
+        True if HEIF/HEIC decoding was registered, False if pillow-heif is unavailable.
+    """
+    try:
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+        return True
+    except ImportError:
+        logger.info("pillow-heif not installed; HEIC/HEIF uploads will be unavailable.")
+        return False
+
+
 def encode_image_data_url(img: Image.Image, fmt: str = "PNG") -> str:
     """Serialize a PIL image to an inline base64 data URI for local llama-server calls.
 
@@ -97,32 +101,21 @@ def encode_image_data_url(img: Image.Image, fmt: str = "PNG") -> str:
     return f"data:{mime};base64,{encoded}"
 
 
-def trim_receipt_foreground(img: Image.Image) -> Image.Image:
-    """Trim dark tabletop margins around a bright receipt while preserving full receipts.
-
-    Inspects row and column grayscale averages so smartphone captures with dark desk
-    borders are tightly framed before computing relative price-column crop ratios.
+def _find_bright_bounds(gray: Image.Image) -> tuple[int, int, int, int] | None:
+    """Locate the bounding box of bright receipt pixels on a downsampled grayscale scan.
 
     Args:
-        img: Original uploaded or sample receipt PIL image.
+        gray: Single-channel grayscale PIL image.
 
     Returns:
-        Cropped RGB image focused on the bright paper region, or original image if no
-        significant dark border is detected.
+        (left, top, right, bottom) in original coordinates, or None if not separable.
     """
-    rgb = img.convert("RGB")
-    gray = ImageOps.grayscale(rgb)
     width, height = gray.size
-    if width < 64 or height < 64:
-        return rgb
-
-    # Downsample slightly for fast pure-Python row/column luminance scanning
-    thumb_w = min(width, 200)
+    thumb_w = min(width, FOREGROUND_SCAN_MAX_WIDTH_PX)
     thumb_h = max(1, int(height * (thumb_w / width)))
     small = gray.resize((thumb_w, thumb_h), Image.Resampling.BILINEAR)
     pixels = small.load()
 
-    # Locate rows and columns containing enough bright paper pixels
     bright_rows = [
         y
         for y in range(thumb_h)
@@ -135,9 +128,8 @@ def trim_receipt_foreground(img: Image.Image) -> Image.Image:
         if sum(1 for y in range(thumb_h) if pixels[x, y] >= DARK_BORDER_LUMA_THRESHOLD)
         >= thumb_h * FOREGROUND_ACTIVE_FRACTION
     ]
-
     if not bright_rows or not bright_cols:
-        return rgb
+        return None
 
     scale_x = width / thumb_w
     scale_y = height / thumb_h
@@ -145,16 +137,39 @@ def trim_receipt_foreground(img: Image.Image) -> Image.Image:
     right = min(width, int((bright_cols[-1] + 1) * scale_x) + FOREGROUND_TRIM_PADDING_PX)
     top = max(0, int(bright_rows[0] * scale_y) - FOREGROUND_TRIM_PADDING_PX)
     bottom = min(height, int((bright_rows[-1] + 1) * scale_y) + FOREGROUND_TRIM_PADDING_PX)
+    return left, top, right, bottom
 
-    # Guard against over-cropping a low-key or inverted receipt
+
+def trim_receipt_foreground(img: Image.Image) -> Image.Image:
+    """Trim dark tabletop margins around a bright receipt while preserving full receipts.
+
+    Args:
+        img: Original uploaded or sample receipt PIL image.
+
+    Returns:
+        Cropped RGB image focused on the bright paper region, or original image if no
+        significant dark border is detected.
+    """
+    rgb = img.convert("RGB")
+    width, height = rgb.size
+    if width < MIN_TRIM_IMAGE_SIDE_PX or height < MIN_TRIM_IMAGE_SIDE_PX:
+        return rgb
+
+    bounds = _find_bright_bounds(ImageOps.grayscale(rgb))
+    if bounds is None:
+        return rgb
+
+    left, top, right, bottom = bounds
     if (right - left) < width * FOREGROUND_MIN_SPAN_RATIO:
         return rgb
     if (bottom - top) < height * FOREGROUND_MIN_SPAN_RATIO:
         return rgb
 
-    # Skip crop when borders are negligible (< 3% per side)
-    if left <= width * 0.03 and (width - right) <= width * 0.03:
-        if top <= height * 0.03 and (height - bottom) <= height * 0.03:
+    # Skip crop when margins are negligible on all four edges
+    margin_x = width * MIN_BORDER_TRIM_RATIO
+    margin_y = height * MIN_BORDER_TRIM_RATIO
+    if left <= margin_x and (width - right) <= margin_x:
+        if top <= margin_y and (height - bottom) <= margin_y:
             return rgb
 
     return rgb.crop((left, top, right, bottom))
@@ -177,7 +192,7 @@ def prepare_receipt_image(
     """
     orig_size = img.size
     exif = img.getexif()
-    orientation_tag = exif.get(274, 1) if exif else 1
+    orientation_tag = exif.get(EXIF_ORIENTATION_TAG, 1) if exif else 1
     exif_transposed = orientation_tag != 1
 
     # Apply EXIF orientation so portrait smartphone photos are never fed sideways
@@ -255,9 +270,6 @@ def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
 
 def enhance_full_receipt_shadow_free(img: Image.Image) -> Image.Image:
     """Normalize uneven illumination and sharpen a full receipt for fallback Pass-2 re-reads.
-
-    Estimates slow background lighting via a wide Gaussian blur and subtracts shadows
-    before upscaling and applying unsharp masking.
 
     Args:
         img: Original or normalized receipt PIL image.

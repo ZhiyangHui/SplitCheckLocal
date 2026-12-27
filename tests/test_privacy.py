@@ -33,8 +33,8 @@ def test_detect_sensitive_tokens_flags_card_email_phone_and_auth() -> None:
 
 
 def test_detect_sensitive_tokens_clean_receipt_empty() -> None:
-    """Receipts without personal/payment tokens should yield an empty sensitive list."""
-    raw = '{"merchant": "Harbor Bistro", "total": 103.38}'
+    """ISO dates and clean receipt JSON must never falsely trigger phone or PII flags."""
+    raw = '{"merchant": "Harbor Bistro", "date": "2026-12-20", "total": 103.38}'
     assert detect_sensitive_tokens(raw) == []
 
 

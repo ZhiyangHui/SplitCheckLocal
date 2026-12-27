@@ -12,11 +12,21 @@ def _make_blurry_pass1_receipt() -> ParsedReceipt:
         merchant="Night Owl Ramen",
         currency="USD",
         items=[
-            ReceiptItem(id="item_1", name="Spicy Ramen", quantity=1, unit_price=18.00, line_total=18.00),
-            ReceiptItem(id="item_2", name="Shoyu Ramen", quantity=1, unit_price=17.50, line_total=17.50),
-            ReceiptItem(id="item_3", name="Gyoza", quantity=2, unit_price=8.60, line_total=17.20),
-            ReceiptItem(id="item_4", name="Highball", quantity=2, unit_price=9.50, line_total=19.00),
-            ReceiptItem(id="item_5", name="Egg Extra", quantity=1, unit_price=3.50, line_total=3.50),
+            ReceiptItem(
+                id="item_1", name="Spicy Ramen", quantity=1, unit_price=18.00, line_total=18.00
+            ),
+            ReceiptItem(
+                id="item_2", name="Shoyu Ramen", quantity=1, unit_price=17.50, line_total=17.50
+            ),
+            ReceiptItem(
+                id="item_3", name="Gyoza", quantity=2, unit_price=8.60, line_total=17.20
+            ),
+            ReceiptItem(
+                id="item_4", name="Highball", quantity=2, unit_price=9.50, line_total=19.00
+            ),
+            ReceiptItem(
+                id="item_5", name="Egg Extra", quantity=1, unit_price=3.50, line_total=3.50
+            ),
         ],
         subtotal=76.00,
         tax=6.46,

@@ -25,6 +25,18 @@ OCR_CONFUSABLE_DIGITS: dict[str, tuple[str, ...]] = {
 MAX_DISCREPANCY_HINTS = 4
 
 
+def round_currency(value: float) -> float:
+    """Round a monetary value to two decimal places with positive tie-breaking bias.
+
+    Args:
+        value: Raw floating-point currency amount.
+
+    Returns:
+        Amount rounded to two decimal places.
+    """
+    return round(float(value) + ROUNDING_HALF_UP_BIAS, 2)
+
+
 def suggest_discrepancy_hints(
     items: list[ReceiptItem],
     delta: float,
@@ -70,18 +82,6 @@ def suggest_discrepancy_hints(
     return hints
 
 
-def round_currency(value: float) -> float:
-    """Round a monetary value to two decimal places with positive tie-breaking bias.
-
-    Args:
-        value: Raw floating-point currency amount.
-
-    Returns:
-        Amount rounded to two decimal places.
-    """
-    return round(float(value) + ROUNDING_HALF_UP_BIAS, 2)
-
-
 def _audit_line_item(item: ReceiptItem) -> tuple[list[AuditIssue], bool]:
     """Validate visual confidence, non-negativity, and qty * unit_price for one item.
 
@@ -118,7 +118,6 @@ def _audit_line_item(item: ReceiptItem) -> tuple[list[AuditIssue], bool]:
     if item.unit_price is None or item.quantity <= 0:
         return issues, is_low_conf
 
-    # Verify qty * unit_price matches the printed extended line total
     expected_line = round_currency(item.quantity * item.unit_price)
     delta = round_currency(item.line_total - expected_line)
     if abs(delta) > PRICE_ROUNDING_TOLERANCE:
@@ -141,6 +140,81 @@ def _audit_line_item(item: ReceiptItem) -> tuple[list[AuditIssue], bool]:
     return issues, is_low_conf
 
 
+def _check_subtotal_invariant(
+    items_sum: float,
+    reported_subtotal: float | None,
+) -> tuple[float, AuditIssue | None]:
+    """Compare summed item prices against the printed receipt subtotal.
+
+    Args:
+        items_sum: Rounded sum of all extracted line totals.
+        reported_subtotal: Printed subtotal extracted from the receipt, if present.
+
+    Returns:
+        Tuple of (signed delta, optional AuditIssue when outside rounding tolerance).
+    """
+    if reported_subtotal is None:
+        return 0.0, None
+
+    delta = round_currency(items_sum - reported_subtotal)
+    if abs(delta) <= PRICE_ROUNDING_TOLERANCE:
+        return delta, None
+
+    issue = AuditIssue(
+        code="SUBTOTAL_MISMATCH",
+        severity="error",
+        field="subtotal",
+        message=(
+            f"Sum of extracted items ({items_sum:.2f}) does not match reported "
+            f"subtotal ({reported_subtotal:.2f}); discrepancy is {delta:+.2f}."
+        ),
+        expected_value=round_currency(reported_subtotal),
+        observed_value=items_sum,
+        delta=delta,
+    )
+    return delta, issue
+
+
+def _check_grand_total_invariant(
+    computed_total: float,
+    reported_total: float | None,
+) -> tuple[float, AuditIssue | None]:
+    """Compare computed grand total against the printed receipt total.
+
+    Args:
+        computed_total: Rounded items_sum + tax + service_charge + tip - discount.
+        reported_total: Printed grand total extracted from the receipt, if present.
+
+    Returns:
+        Tuple of (signed delta, optional AuditIssue on missing or mismatched total).
+    """
+    if reported_total is None:
+        return 0.0, AuditIssue(
+            code="MISSING_GRAND_TOTAL",
+            severity="error",
+            field="total",
+            message="Grand total could not be read from the receipt.",
+        )
+
+    delta = round_currency(computed_total - reported_total)
+    if abs(delta) <= PRICE_ROUNDING_TOLERANCE:
+        return delta, None
+
+    issue = AuditIssue(
+        code="GRAND_TOTAL_MISMATCH",
+        severity="error",
+        field="total",
+        message=(
+            f"Computed grand total ({computed_total:.2f}) != reported total "
+            f"({reported_total:.2f}); discrepancy is {delta:+.2f}."
+        ),
+        expected_value=round_currency(reported_total),
+        observed_value=computed_total,
+        delta=delta,
+    )
+    return delta, issue
+
+
 def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
     """Verify line-item math, subtotal consistency, grand total, and visual quality.
 
@@ -148,7 +222,7 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
         receipt: Structured receipt parsed from VisionPsy2-850M or edited by a user.
 
     Returns:
-        MathAuditReport summarizing discrepancies, deltas, and pass/fail status.
+        MathAuditReport summarizing discrepancies, OCR hints, and pass/fail status.
     """
     issues: list[AuditIssue] = []
     low_conf_ids: list[str] = []
@@ -172,63 +246,16 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
             low_conf_ids.append(item.id)
 
     items_sum = round_currency(items_sum_raw)
+    subtotal_delta, sub_issue = _check_subtotal_invariant(items_sum, receipt.subtotal)
+    if sub_issue is not None:
+        issues.append(sub_issue)
 
-    # Check whether the sum of extracted items reconciles with the printed subtotal
-    subtotal_delta = 0.0
-    if receipt.subtotal is not None:
-        subtotal_delta = round_currency(items_sum - receipt.subtotal)
-        if abs(subtotal_delta) > PRICE_ROUNDING_TOLERANCE:
-            issues.append(
-                AuditIssue(
-                    code="SUBTOTAL_MISMATCH",
-                    severity="error",
-                    field="subtotal",
-                    message=(
-                        f"Sum of extracted items ({items_sum:.2f}) does not match reported "
-                        f"subtotal ({receipt.subtotal:.2f}); discrepancy is {subtotal_delta:+.2f}."
-                    ),
-                    expected_value=round_currency(receipt.subtotal),
-                    observed_value=items_sum,
-                    delta=subtotal_delta,
-                )
-            )
-
-    # Compute grand total strictly from item sum plus extras minus positive discount magnitude
-    computed_grand_total = round_currency(
-        items_sum
-        + receipt.tax
-        + receipt.service_charge
-        + receipt.tip
-        - abs(receipt.discount)
+    computed_grand = round_currency(
+        items_sum + receipt.tax + receipt.service_charge + receipt.tip - abs(receipt.discount)
     )
-
-    total_delta = 0.0
-    if receipt.total is None:
-        issues.append(
-            AuditIssue(
-                code="MISSING_GRAND_TOTAL",
-                severity="error",
-                field="total",
-                message="Grand total could not be read from the receipt.",
-            )
-        )
-    else:
-        total_delta = round_currency(computed_grand_total - receipt.total)
-        if abs(total_delta) > PRICE_ROUNDING_TOLERANCE:
-            issues.append(
-                AuditIssue(
-                    code="GRAND_TOTAL_MISMATCH",
-                    severity="error",
-                    field="total",
-                    message=(
-                        f"Computed grand total ({computed_grand_total:.2f}) != reported total "
-                        f"({receipt.total:.2f}); discrepancy is {total_delta:+.2f}."
-                    ),
-                    expected_value=round_currency(receipt.total),
-                    observed_value=computed_grand_total,
-                    delta=total_delta,
-                )
-            )
+    total_delta, total_issue = _check_grand_total_invariant(computed_grand, receipt.total)
+    if total_issue is not None:
+        issues.append(total_issue)
 
     if receipt.image_quality == "blurry_or_damaged":
         issues.append(
@@ -241,19 +268,17 @@ def audit_receipt(receipt: ParsedReceipt) -> MathAuditReport:
         )
 
     has_hard_error = any(issue.severity == "error" for issue in issues)
-    reported_sub = round_currency(receipt.subtotal) if receipt.subtotal is not None else None
-    reported_tot = round_currency(receipt.total) if receipt.total is not None else None
-
-    # Use subtotal discrepancy first (or grand-total gap when subtotal is missing)
     active_delta = subtotal_delta if abs(subtotal_delta) > PRICE_ROUNDING_TOLERANCE else total_delta
     hints = suggest_discrepancy_hints(receipt.items, active_delta) if has_hard_error else []
 
     return MathAuditReport(
         passed=not has_hard_error,
         computed_items_sum=items_sum,
-        computed_grand_total=computed_grand_total,
-        reported_subtotal=reported_sub,
-        reported_total=reported_tot,
+        computed_grand_total=computed_grand,
+        reported_subtotal=(
+            round_currency(receipt.subtotal) if receipt.subtotal is not None else None
+        ),
+        reported_total=round_currency(receipt.total) if receipt.total is not None else None,
         subtotal_delta=subtotal_delta,
         total_delta=total_delta,
         low_confidence_item_ids=low_conf_ids,

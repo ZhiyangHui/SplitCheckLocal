@@ -17,7 +17,15 @@ def _receipt(merchant: str, currency: str, amount: float) -> ParsedReceipt:
     return ParsedReceipt(
         merchant=merchant,
         currency=currency,
-        items=[ReceiptItem(id="item_1", name="Shared Meal", quantity=1, unit_price=amount, line_total=amount)],
+        items=[
+            ReceiptItem(
+                id="item_1",
+                name="Shared Meal",
+                quantity=1,
+                unit_price=amount,
+                line_total=amount,
+            )
+        ],
         subtotal=amount,
         total=amount,
     )

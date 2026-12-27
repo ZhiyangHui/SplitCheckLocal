@@ -22,9 +22,12 @@ export const TRANSLATIONS = {
     uploadStrong: "Drop a receipt photo here or click to upload",
     uploadHint: "PNG / JPG / WEBP / HEIC (iPhone) · Processed locally on your device",
     emptyStateHtml:
-      "Select any of the bundled benchmark receipts above (try <strong>Sample 03: Blurry &amp; Stained</strong> for Pass-2 self-healing, or <strong>Sample 04: Torn &amp; Obscured</strong> for safe human fallback) or upload your own.",
+      "Select any bundled benchmark receipt above (try <strong>Sample 03: Blurry &amp; " +
+      "Stained</strong> for Pass-2 self-healing, or <strong>Sample 04: Torn &amp; " +
+      "Obscured</strong> for safe human fallback) or upload your own.",
     loadingStateHtml:
-      "Running local <strong>QVAC VisionPsy2-850M</strong> extraction + deterministic math-invariant audit...",
+      "Running local <strong>QVAC VisionPsy2-850M</strong> extraction + deterministic " +
+      "math-invariant audit...",
 
     diff_standard: "standard",
     diff_moderate: "moderate",
@@ -34,6 +37,9 @@ export const TRANSLATIONS = {
 
     sec2Title: "2. Receipt Vision & Model Trace",
     imageLabel: "Image",
+    quality_clear: "clear",
+    quality_moderate: "moderate",
+    quality_blurry_or_damaged: "blurry/damaged",
     blurFooter: "Blur Footer",
     showOriginal: "Show Original",
     saveSafeReceipt: "Save Safe Receipt",
@@ -44,7 +50,8 @@ export const TRANSLATIONS = {
     resized: "Resized",
     privacyShieldTitle: "Local Privacy Shield:",
     privacyShieldBody:
-      "Potential sensitive tokens detected ({fields}). Click Blur Footer or Save Safe Receipt before sharing in group chat.",
+      "Potential sensitive tokens detected ({fields}). Click Blur Footer or " +
+      "Save Safe Receipt before sharing in group chat.",
     pass2Heading: "Auto-Triggered Pass 2: 3x Zoomed & Sharpened Price Strip",
     pass1RawLabel: "Pass 1 Raw:",
     pass2FinalLabel: "Pass 2 Final:",
@@ -58,7 +65,8 @@ export const TRANSLATIONS = {
     reauditMath: "Re-Audit Math",
     bannerHealedTitle: "Auto-Healed via Multi-View VisionPsy2 + Math Invariant Verification",
     bannerHealedSub:
-      "Pass 1 failed subtotal check (diff {delta}). Pass 2 re-read the 3x zoomed price strip locally and resolved the unique math-verified receipt.",
+      "Pass 1 failed subtotal check (diff {delta}). Pass 2 re-read the 3x zoomed " +
+      "price strip locally and resolved the unique math-verified receipt.",
     bannerPassTitle: "Math-Invariant Audit Passed - Ready to Split",
     bannerWarnTitle: "Human Verification Needed Before Finalizing Split",
     likelyFixHint: "Likely OCR Fix Hint:",
@@ -117,6 +125,8 @@ export const TRANSLATIONS = {
     cardVerified: "MATH VERIFIED",
     cardReview: "REVIEW FLAGGED",
     cardTotalBar: "GRAND TOTAL (RECONCILED)",
+    copySplitHeader: "SplitCheckLocal Summary - {merchant}",
+    copyTripHeader: "SplitCheckLocal Trip Settlement ({count} receipt(s))",
   },
 
   zh: {
@@ -134,7 +144,8 @@ export const TRANSLATIONS = {
     uploadStrong: "拖入小票照片或点击选择上传",
     uploadHint: "支持 PNG / JPG / WEBP / HEIC（iPhone 原图）· 仅在本机离线处理",
     emptyStateHtml:
-      "点击上方任意测试样例（推荐试 <strong>样例 03：模糊咖啡渍</strong> 体验 Pass-2 自动自愈，或 <strong>样例 04：重度遮挡</strong> 体验安全人工兜底），或直接拖入实拍照片。",
+      "点击上方任意测试样例（推荐试 <strong>样例 03：模糊咖啡渍</strong> 体验 Pass-2 自动自愈，" +
+      "或 <strong>样例 04：重度遮挡</strong> 体验安全人工兜底），或直接拖入实拍照片。",
     loadingStateHtml:
       "正在调用本地 <strong>QVAC VisionPsy2-850M</strong> 提取明细并运行数学恒等式核验...",
 
@@ -146,6 +157,9 @@ export const TRANSLATIONS = {
 
     sec2Title: "2. 小票视觉预览与模型追踪",
     imageLabel: "画质",
+    quality_clear: "清晰",
+    quality_moderate: "一般",
+    quality_blurry_or_damaged: "模糊/污损",
     blurFooter: "底部打码",
     showOriginal: "显示原图",
     saveSafeReceipt: "保存脱敏小票",
@@ -156,7 +170,8 @@ export const TRANSLATIONS = {
     resized: "已缩放",
     privacyShieldTitle: "本地隐私护盾：",
     privacyShieldBody:
-      "检测到可能的敏感支付/个人字段（{fields}）。发群对账前建议点击「底部打码」或「保存脱敏小票」。",
+      "检测到可能的敏感支付/个人字段（{fields}）。发群对账前建议点击「底部打码」" +
+      "或「保存脱敏小票」。",
     pass2Heading: "自动触发 Pass 2：价格列 3 倍放大锐化重读",
     pass1RawLabel: "Pass 1 原始：",
     pass2FinalLabel: "Pass 2 最终：",
@@ -170,7 +185,8 @@ export const TRANSLATIONS = {
     reauditMath: "重新核验",
     bannerHealedTitle: "已通过多视角 VisionPsy2 + 数学恒等式自动自愈",
     bannerHealedSub:
-      "Pass 1 小计核验未通过（差额 {delta}）。Pass 2 本地重读 3 倍放大价格列，唯一锁定满足数学恒等式的精确结果。",
+      "Pass 1 小计核验未通过（差额 {delta}）。Pass 2 本地重读 3 倍放大价格列，" +
+      "唯一锁定满足数学恒等式的精确结果。",
     bannerPassTitle: "数学恒等式核验通过 — 可直接分账",
     bannerWarnTitle: "发现异常或低置信度项 — 请先人工核对再分账",
     likelyFixHint: "疑似单字模糊纠错提示：",
@@ -229,6 +245,8 @@ export const TRANSLATIONS = {
     cardVerified: "数学核验通过",
     cardReview: "需人工核对",
     cardTotalBar: "小票应付总额（精确对平）",
+    copySplitHeader: "SplitCheckLocal 分账清单 - {merchant}",
+    copyTripHeader: "SplitCheckLocal 多单结账方案（共 {count} 张小票）",
   },
 };
 

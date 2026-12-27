@@ -42,8 +42,20 @@ def test_audit_and_split_endpoints_end_to_end() -> None:
         "merchant": "Test Bistro",
         "currency": "USD",
         "items": [
-            {"id": "item_1", "name": "Soup", "quantity": 1, "unit_price": 10.0, "line_total": 10.0},
-            {"id": "item_2", "name": "Salad", "quantity": 1, "unit_price": 15.0, "line_total": 15.0},
+            {
+                "id": "item_1",
+                "name": "Soup",
+                "quantity": 1,
+                "unit_price": 10.0,
+                "line_total": 10.0,
+            },
+            {
+                "id": "item_2",
+                "name": "Salad",
+                "quantity": 1,
+                "unit_price": 15.0,
+                "line_total": 15.0,
+            },
         ],
         "subtotal": 25.0,
         "tax": 2.0,
@@ -70,7 +82,15 @@ def test_settle_endpoint_returns_minimal_transfer() -> None:
     receipt = {
         "merchant": "Tea Bar",
         "currency": "HKD",
-        "items": [{"id": "item_1", "name": "Milk Tea", "quantity": 2, "unit_price": 30.0, "line_total": 60.0}],
+        "items": [
+            {
+                "id": "item_1",
+                "name": "Milk Tea",
+                "quantity": 2,
+                "unit_price": 30.0,
+                "line_total": 60.0,
+            }
+        ],
         "subtotal": 60.0,
         "total": 60.0,
     }
@@ -95,7 +115,7 @@ def test_settle_endpoint_returns_minimal_transfer() -> None:
 
 
 def test_analyze_rejects_empty_and_corrupt_upload() -> None:
-    """POST /api/analyze must return HTTP 400 for empty, invalid-rotation, or corrupt uploads."""
+    """POST /api/analyze must return HTTP 400/413 for empty, invalid-rotation, or huge files."""
     empty = client.post("/api/analyze", files={"file": ("empty.png", b"", "image/png")})
     assert empty.status_code == 400
 
@@ -107,6 +127,12 @@ def test_analyze_rejects_empty_and_corrupt_upload() -> None:
         files={"file": ("bad.png", b"not-an-image", "image/png")},
     )
     assert bad_rot.status_code == 400
+
+    huge = client.post(
+        "/api/analyze",
+        files={"file": ("huge.png", b"0" * (21 * 1024 * 1024), "image/png")},
+    )
+    assert huge.status_code == 413
 
 
 def test_redact_endpoint_returns_redacted_png_data_url() -> None:

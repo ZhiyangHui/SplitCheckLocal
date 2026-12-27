@@ -19,11 +19,13 @@ EVAL_DIR = REPO_ROOT / "eval"
 
 # Application metadata
 APP_NAME = "SplitCheckLocal"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 
-# Smartphone capture normalization bounds (prevents 12MP+ payloads stalling local inference)
+# Upload guardrails and smartphone capture normalization bounds
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_INPUT_LONG_EDGE_PX = 1600
 VALID_ROTATION_DEGREES = (0, 90, 180, 270)
+EXIF_ORIENTATION_TAG = 274
 
 # Deterministic audit and currency rounding tolerances (in receipt currency units)
 PRICE_ROUNDING_TOLERANCE = 0.02
@@ -59,6 +61,11 @@ CONTRAST_ENHANCE_FACTOR = 1.6
 
 # Cap disputed items in cross-pass combination search (2^10 = 1024 combos max)
 MAX_DISPUTED_ITEMS_FOR_SEARCH = 10
+
+# Privacy footer redaction vertical bounds (fraction of receipt height)
+DEFAULT_FOOTER_REDACT_START_RATIO = 0.78
+MIN_FOOTER_REDACT_RATIO = 0.40
+MAX_FOOTER_REDACT_RATIO = 0.95
 
 
 @dataclass(frozen=True)

@@ -952,3 +952,10 @@ pre {
   color: #bae6fd;
   background: var(--blue-soft);
 }
+
+.error-banner {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: var(--red-soft);
+  color: #fecaca;
+  font-size: 13px;
+}

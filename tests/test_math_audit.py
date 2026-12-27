@@ -12,8 +12,12 @@ def _make_valid_receipt() -> ParsedReceipt:
         merchant="Harbor Bistro",
         currency="USD",
         items=[
-            ReceiptItem(id="item_1", name="Pasta", quantity=1, unit_price=24.50, line_total=24.50),
-            ReceiptItem(id="item_2", name="Soda", quantity=2, unit_price=5.50, line_total=11.00),
+            ReceiptItem(
+                id="item_1", name="Pasta", quantity=1, unit_price=24.50, line_total=24.50
+            ),
+            ReceiptItem(
+                id="item_2", name="Soda", quantity=2, unit_price=5.50, line_total=11.00
+            ),
         ],
         subtotal=35.50,
         tax=3.20,
@@ -96,8 +100,12 @@ def test_discrepancy_hints_detect_single_digit_ocr_confusion() -> None:
         merchant="Ramen Shop",
         currency="USD",
         items=[
-            ReceiptItem(id="item_1", name="Spicy Ramen", quantity=1, unit_price=18.00, line_total=18.00),
-            ReceiptItem(id="item_2", name="Tea", quantity=1, unit_price=4.00, line_total=4.00),
+            ReceiptItem(
+                id="item_1", name="Spicy Ramen", quantity=1, unit_price=18.00, line_total=18.00
+            ),
+            ReceiptItem(
+                id="item_2", name="Tea", quantity=1, unit_price=4.00, line_total=4.00
+            ),
         ],
         subtotal=22.80,
         total=22.80,

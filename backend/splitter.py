@@ -13,56 +13,19 @@ from backend.schemas import AssignedItemShare, DinerShare, SplitRequest, SplitRe
 SUMMARY_DIVIDER_WIDTH = 42
 
 
-def _reconcile_rounding_cents(
-    shares: list[DinerShare],
-    target_total: float,
-) -> tuple[float, str | None]:
-    """Adjust individual diner totals by +/- 0.01 so shares sum exactly to target_total.
+def _allocate_item_subtotals(
+    req: SplitRequest,
+    diners: list[str],
+) -> tuple[dict[str, float], dict[str, list[AssignedItemShare]]]:
+    """Distribute every receipt line item across its assigned diners (default: all).
 
     Args:
-        shares: Mutable list of DinerShare objects computed before cent reconciliation.
-        target_total: Grand total the reconciled shares must match exactly.
+        req: SplitRequest holding receipt items and optional explicit assignments.
+        diners: Non-empty list of sanitized diner names.
 
     Returns:
-        Tuple of (final reconciled sum, optional explanation note if cents were adjusted).
+        Tuple of (per-diner raw item subtotals, per-diner AssignedItemShare lists).
     """
-    reconciled_sum = round_currency(sum(share.total_owed for share in shares))
-    diff_cents = round(round_currency(target_total - reconciled_sum) * CENTS_PER_UNIT)
-    if diff_cents == 0 or not shares:
-        return reconciled_sum, None
-
-    # Apply 1-cent adjustments to the largest shares first to keep relative impact minimal
-    order = sorted(range(len(shares)), key=lambda i: shares[i].total_owed, reverse=True)
-    step = ONE_CENT_STEP if diff_cents > 0 else -ONE_CENT_STEP
-    adjusted_names: list[str] = []
-
-    for idx in range(abs(diff_cents)):
-        target_idx = order[idx % len(order)]
-        shares[target_idx].total_owed = round_currency(shares[target_idx].total_owed + step)
-        adjusted_names.append(shares[target_idx].diner)
-
-    final_sum = round_currency(sum(share.total_owed for share in shares))
-    names_joined = ", ".join(adjusted_names)
-    note = f"Adjusted {diff_cents:+d} cent(s) for exact reconciliation on: {names_joined}."
-    return final_sum, note
-
-
-def compute_split(req: SplitRequest) -> SplitResponse:
-    """Calculate per-diner totals and a copy-ready summary for a receipt.
-
-    Args:
-        req: SplitRequest containing receipt, diner names, assignments, and extra mode.
-
-    Returns:
-        SplitResponse whose per-diner totals sum exactly to the receipt grand total.
-
-    Raises:
-        ValueError: If no non-empty diner names are provided.
-    """
-    diners = [name.strip() for name in req.diners if name.strip()]
-    if not diners:
-        raise ValueError("At least one non-empty diner name is required to split a receipt.")
-
     assignment_map = {
         entry.item_id: [name for name in entry.diners if name in diners]
         for entry in req.assignments
@@ -85,8 +48,96 @@ def compute_split(req: SplitRequest) -> SplitResponse:
                 )
             )
 
+    return subtotals, assigned_records
+
+
+def _reconcile_rounding_cents(
+    shares: list[DinerShare],
+    target_total: float,
+) -> tuple[float, str | None]:
+    """Adjust individual diner totals by +/- 0.01 so shares sum exactly to target_total.
+
+    Args:
+        shares: Mutable list of DinerShare objects computed before cent reconciliation.
+        target_total: Grand total the reconciled shares must match exactly.
+
+    Returns:
+        Tuple of (final reconciled sum, optional explanation note if cents were adjusted).
+    """
+    reconciled_sum = round_currency(sum(share.total_owed for share in shares))
+    diff_cents = round(round_currency(target_total - reconciled_sum) * CENTS_PER_UNIT)
+    if diff_cents == 0 or not shares:
+        return reconciled_sum, None
+
+    # Apply 1-cent adjustments to the largest shares first to minimize relative distortion
+    order = sorted(range(len(shares)), key=lambda i: shares[i].total_owed, reverse=True)
+    step = ONE_CENT_STEP if diff_cents > 0 else -ONE_CENT_STEP
+    adjusted_names: list[str] = []
+
+    for idx in range(abs(diff_cents)):
+        target_idx = order[idx % len(order)]
+        shares[target_idx].total_owed = round_currency(shares[target_idx].total_owed + step)
+        adjusted_names.append(shares[target_idx].diner)
+
+    final_sum = round_currency(sum(share.total_owed for share in shares))
+    names_joined = ", ".join(adjusted_names)
+    note = f"Adjusted {diff_cents:+d} cent(s) for exact reconciliation on: {names_joined}."
+    return final_sum, note
+
+
+def _format_split_summary(
+    merchant: str,
+    currency: str,
+    target_total: float,
+    shares: list[DinerShare],
+    penny_note: str | None,
+) -> str:
+    """Format a copy-ready plain-text bill split summary.
+
+    Args:
+        merchant: Merchant display name.
+        currency: Three-letter currency code.
+        target_total: Grand total of the receipt.
+        shares: Reconciled per-diner shares.
+        penny_note: Optional rounding adjustment note.
+
+    Returns:
+        Multi-line summary string suitable for messaging apps.
+    """
+    lines = [
+        f"SplitCheckLocal Summary - {merchant}",
+        f"Grand Total: {currency} {target_total:.2f}",
+        "-" * SUMMARY_DIVIDER_WIDTH,
+    ]
+    for share in shares:
+        lines.append(
+            f"{share.diner}: {currency} {share.total_owed:.2f} (items {share.items_subtotal:.2f})"
+        )
+    if penny_note:
+        lines.append(f"Note: {penny_note}")
+    return "\n".join(lines)
+
+
+def compute_split(req: SplitRequest) -> SplitResponse:
+    """Calculate per-diner totals and a copy-ready summary for a receipt.
+
+    Args:
+        req: SplitRequest containing receipt, diner names, assignments, and extra mode.
+
+    Returns:
+        SplitResponse whose per-diner totals sum exactly to the receipt grand total.
+
+    Raises:
+        ValueError: If no non-empty diner names are provided.
+    """
+    diners = [name.strip() for name in req.diners if name.strip()]
+    if not diners:
+        raise ValueError("At least one non-empty diner name is required to split a receipt.")
+
+    subtotals, assigned_records = _allocate_item_subtotals(req, diners)
     total_items = sum(subtotals.values())
     n_diners = len(diners)
+
     tax_total = float(req.receipt.tax or 0.0)
     svc_total = float(req.receipt.service_charge or 0.0)
     tip_total = float(req.receipt.tip or 0.0)
@@ -94,18 +145,16 @@ def compute_split(req: SplitRequest) -> SplitResponse:
 
     raw_shares: list[DinerShare] = []
     for diner in diners:
-        if req.extra_split_mode == "proportional" and total_items > 0:
-            weight = subtotals[diner] / total_items
-        else:
-            weight = 1.0 / n_diners
-
+        weight = (
+            subtotals[diner] / total_items
+            if req.extra_split_mode == "proportional" and total_items > 0
+            else 1.0 / n_diners
+        )
         tax_s = round_currency(tax_total * weight)
         svc_s = round_currency(svc_total * weight)
         tip_s = round_currency(tip_total * weight)
         disc_s = round_currency(disc_total * weight)
         sub_s = round_currency(subtotals[diner])
-        owed = round_currency(sub_s + tax_s + svc_s + tip_s - disc_s)
-
         raw_shares.append(
             DinerShare(
                 diner=diner,
@@ -114,7 +163,7 @@ def compute_split(req: SplitRequest) -> SplitResponse:
                 service_charge_share=svc_s,
                 tip_share=tip_s,
                 discount_share=disc_s,
-                total_owed=owed,
+                total_owed=round_currency(sub_s + tax_s + svc_s + tip_s - disc_s),
                 assigned_items=assigned_records[diner],
             )
         )
@@ -124,19 +173,7 @@ def compute_split(req: SplitRequest) -> SplitResponse:
         round_currency(req.receipt.total) if req.receipt.total is not None else fallback_total
     )
     reconciled_sum, penny_note = _reconcile_rounding_cents(raw_shares, target_total)
-
     currency = req.receipt.currency or "USD"
-    summary_lines = [
-        f"SplitCheckLocal Summary - {req.receipt.merchant}",
-        f"Grand Total: {currency} {target_total:.2f}",
-        "-" * SUMMARY_DIVIDER_WIDTH,
-    ]
-    for share in raw_shares:
-        summary_lines.append(
-            f"{share.diner}: {currency} {share.total_owed:.2f} (items {share.items_subtotal:.2f})"
-        )
-    if penny_note:
-        summary_lines.append(f"Note: {penny_note}")
 
     return SplitResponse(
         currency=currency,
@@ -144,5 +181,11 @@ def compute_split(req: SplitRequest) -> SplitResponse:
         reconciled_sum=reconciled_sum,
         penny_adjustment_note=penny_note,
         shares=raw_shares,
-        summary_text="\n".join(summary_lines),
+        summary_text=_format_split_summary(
+            req.receipt.merchant,
+            currency,
+            target_total,
+            raw_shares,
+            penny_note,
+        ),
     )

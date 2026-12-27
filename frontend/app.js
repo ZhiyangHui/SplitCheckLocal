@@ -1,8 +1,8 @@
 /**
  * Interactive UI controller for SplitCheckLocal.
- * Coordinates bilingual EN/ZH UI switching, sample selection, local receipt uploads,
- * Pass-2 zoomed crop diffs, inline human-in-the-loop audit corrections, penny-exact
- * splitting, offline PNG/CSV export, and multi-receipt Who-Pays-Whom trip settlement.
+ * Coordinates bilingual EN/ZH switching, sample selection, local receipt uploads with
+ * ObjectURL cleanup and stale-response guarding, Pass-2 diffs, inline edits, exports,
+ * and multi-receipt Who-Pays-Whom trip settlement.
  */
 
 import {
@@ -59,9 +59,11 @@ function persistSessionState() {
 const state = {
   lang: getInitialLang(),
   healthStatus: "checking",
+  requestSeq: 0,
   samples: [],
   activeSampleId: null,
   uploadedFile: null,
+  uploadedObjectUrl: null,
   uploadRotationDeg: 0,
   originalPreviewUrl: "",
   showRedactedPreview: false,
@@ -108,6 +110,31 @@ function escapeHtml(raw) {
 }
 
 /**
+ * Release any previously created Blob ObjectURL to prevent browser memory leaks.
+ */
+function revokeUploadedObjectUrl() {
+  if (state.uploadedObjectUrl) {
+    URL.revokeObjectURL(state.uploadedObjectUrl);
+    state.uploadedObjectUrl = null;
+  }
+}
+
+/**
+ * Show or hide the non-blocking inline error banner above the workspace.
+ * @param {string|null} message Error message to show, or null to clear.
+ */
+function showError(message) {
+  const banner = byId("errorBanner");
+  if (!message) {
+    banner.style.display = "none";
+    banner.textContent = "";
+    return;
+  }
+  banner.style.display = "block";
+  banner.textContent = message;
+}
+
+/**
  * Apply the active language across all static data-i18n nodes and live rendered views.
  */
 function applyLanguage() {
@@ -145,19 +172,15 @@ function applyLanguage() {
  */
 function renderHealthBadge() {
   const pill = byId("healthPill");
-  if (state.healthStatus === "ready") {
-    pill.className = "pill ok";
-    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthReady"))}`;
-  } else if (state.healthStatus === "offline") {
-    pill.className = "pill err";
-    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthOffline"))}`;
-  } else if (state.healthStatus === "unreachable") {
-    pill.className = "pill err";
-    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthUnreachable"))}`;
-  } else {
-    pill.className = "pill";
-    pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr("healthChecking"))}`;
-  }
+  const statusMap = {
+    ready: ["pill ok", "healthReady"],
+    offline: ["pill err", "healthOffline"],
+    unreachable: ["pill err", "healthUnreachable"],
+    checking: ["pill", "healthChecking"],
+  };
+  const [cls, key] = statusMap[state.healthStatus] || statusMap.checking;
+  pill.className = cls;
+  pill.innerHTML = `<span class="dot"></span>${escapeHtml(tr(key))}`;
 }
 
 /**
@@ -204,8 +227,12 @@ function renderSampleCards() {
  * @returns {Promise<void>}
  */
 async function loadSampleCards() {
-  state.samples = await fetchSamples();
-  renderSampleCards();
+  try {
+    state.samples = await fetchSamples();
+    renderSampleCards();
+  } catch (err) {
+    showError(`${tr("analysisFailed")} ${err.message}`);
+  }
 }
 
 /**
@@ -219,11 +246,15 @@ function setLoading(isLoading) {
 }
 
 /**
- * Run local VisionPsy2 analysis on a bundled benchmark receipt.
+ * Run local VisionPsy2 analysis on a bundled benchmark receipt with stale-response guard.
  * @param {Object} sample Sample metadata entry from /api/samples.
  * @returns {Promise<void>}
  */
 async function runSampleAnalysis(sample) {
+  const seq = ++state.requestSeq;
+  showError(null);
+  revokeUploadedObjectUrl();
+
   state.activeSampleId = sample.id;
   state.uploadedFile = null;
   state.uploadRotationDeg = 0;
@@ -237,9 +268,15 @@ async function runSampleAnalysis(sample) {
 
   try {
     const data = await analyzeSample(sample.id);
+    if (seq !== state.requestSeq) {
+      return;
+    }
     applyAnalysisResult(data);
   } catch (err) {
-    alert(`${tr("analysisFailed")} ${err.message}`);
+    if (seq !== state.requestSeq) {
+      return;
+    }
+    showError(`${tr("analysisFailed")} ${err.message}`);
     setLoading(false);
   }
 }
@@ -251,12 +288,17 @@ async function runSampleAnalysis(sample) {
  * @returns {Promise<void>}
  */
 async function runUploadedAnalysis(file, rotateDeg = 0) {
+  const seq = ++state.requestSeq;
+  showError(null);
+  revokeUploadedObjectUrl();
+
   state.activeSampleId = null;
   state.uploadedFile = file;
   state.uploadRotationDeg = rotateDeg % 360;
   renderSampleCards();
 
   const objectUrl = URL.createObjectURL(file);
+  state.uploadedObjectUrl = objectUrl;
   state.originalPreviewUrl = objectUrl;
   state.showRedactedPreview = false;
   byId("receiptImg").src = objectUrl;
@@ -266,24 +308,32 @@ async function runUploadedAnalysis(file, rotateDeg = 0) {
 
   try {
     const data = await analyzeUploadedFile(file, state.uploadRotationDeg);
+    if (seq !== state.requestSeq) {
+      return;
+    }
     applyAnalysisResult(data);
   } catch (err) {
-    alert(`${tr("analysisFailed")} ${err.message}`);
+    if (seq !== state.requestSeq) {
+      return;
+    }
+    showError(`${tr("analysisFailed")} ${err.message}`);
     setLoading(false);
   }
 }
 
 /**
- * Update latency and image-quality pills from an analysis payload.
+ * Update latency and localized image-quality pills from an analysis payload.
  * @param {Object} data AnalyzeReceiptResponse from the backend.
  */
 function renderHeaderMetrics(data) {
   const latencyPill = byId("latencyPill");
+  const secs = (data.total_latency_ms / 1000).toFixed(2);
   latencyPill.style.display = "inline-flex";
-  latencyPill.textContent = `${tr("localInference")}: ${(data.total_latency_ms / 1000).toFixed(2)}s`;
+  latencyPill.textContent = `${tr("localInference")}: ${secs}s`;
 
+  const qualityKey = `quality_${state.receipt.image_quality}`;
   const qualityBadge = byId("qualityBadge");
-  qualityBadge.textContent = `${tr("imageLabel")}: ${state.receipt.image_quality}`;
+  qualityBadge.textContent = `${tr("imageLabel")}: ${tr(qualityKey)}`;
   qualityBadge.className =
     state.receipt.image_quality === "blurry_or_damaged" ? "pill err" : "pill ok";
 }
@@ -298,7 +348,6 @@ function applyAnalysisResult(data) {
   state.audit = data.final_audit;
   state.assignments = {};
 
-  // Assign earlier dishes round-robin and share the final dish so split preview is meaningful
   state.receipt.items.forEach((item, idx) => {
     const isLastShared = idx === state.receipt.items.length - 1 && state.receipt.items.length > 2;
     state.assignments[item.id] = isLastShared
@@ -373,7 +422,8 @@ function renderPreprocessBar(data) {
   const tags = [];
   if (prep) {
     tags.push(
-      `${prep.original_width}x${prep.original_height} -> ${prep.processed_width}x${prep.processed_height}`
+      `${prep.original_width}x${prep.original_height} -> ` +
+        `${prep.processed_width}x${prep.processed_height}`
     );
     if (prep.exif_transposed) {
       tags.push(tr("exifUpright"));
@@ -416,9 +466,10 @@ function renderPass2Inspector(data) {
   const rawSub = data.raw_audit.computed_items_sum.toFixed(2);
   const finSub = data.final_audit.computed_items_sum.toFixed(2);
   const sign = data.raw_audit.subtotal_delta >= 0 ? "+" : "";
+  const rawDelta = `${sign}${data.raw_audit.subtotal_delta.toFixed(2)}`;
   const rawBadge = data.raw_audit.passed
     ? tr("auditPassShort")
-    : `${tr("auditFailShort")} (${sign}${data.raw_audit.subtotal_delta.toFixed(2)})`;
+    : `${tr("auditFailShort")} (${rawDelta})`;
   const finBadge = data.final_audit.passed ? tr("auditPassShort") : tr("needsReviewShort");
 
   compareRow.innerHTML = `
@@ -574,7 +625,106 @@ function renderDiners() {
 }
 
 /**
- * Render editable receipt line items, status badges, and diner assignment pills.
+ * Build one editable table row for a receipt line item.
+ * @param {Object} item ReceiptItem object.
+ * @param {Set<string>} lowConfSet Set of item IDs flagged as low confidence.
+ * @returns {HTMLTableRowElement} Rendered table row element.
+ */
+function buildItemRow(item, lowConfSet) {
+  const trRow = document.createElement("tr");
+  const isHealed = Boolean(item.visual_note && item.visual_note.includes("Auto-corrected"));
+  if (lowConfSet.has(item.id)) {
+    trRow.className = "flagged";
+  } else if (isHealed) {
+    trRow.className = "healed-row";
+  }
+
+  const badge = isHealed
+    ? `<span class="mini-badge mb-healed">${escapeHtml(tr("badgeFixed"))}</span>`
+    : item.confidence === "low"
+    ? `<span class="mini-badge mb-low">${escapeHtml(tr("badgeLow"))}</span>`
+    : item.confidence === "medium"
+    ? `<span class="mini-badge mb-med">${escapeHtml(tr("badgeMed"))}</span>`
+    : "";
+
+  const tdName = document.createElement("td");
+  const nameRow = document.createElement("div");
+  nameRow.style.display = "flex";
+  nameRow.style.alignItems = "center";
+  nameRow.style.gap = "4px";
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "item-name-input";
+  nameInput.value = item.name;
+  nameInput.onchange = () => {
+    item.name = nameInput.value.trim() || tr("manualItemName");
+    refreshSplitCards();
+  };
+  nameRow.appendChild(nameInput);
+  if (badge) {
+    const badgeWrap = document.createElement("span");
+    badgeWrap.innerHTML = badge;
+    nameRow.appendChild(badgeWrap);
+  }
+  tdName.appendChild(nameRow);
+  if (item.visual_note) {
+    const noteDiv = document.createElement("div");
+    noteDiv.className = "item-note";
+    noteDiv.textContent = item.visual_note;
+    tdName.appendChild(noteDiv);
+  }
+
+  const tdQty = document.createElement("td");
+  const qtyInput = document.createElement("input");
+  qtyInput.type = "number";
+  qtyInput.step = "1";
+  qtyInput.style.width = "56px";
+  qtyInput.value = item.quantity;
+  qtyInput.onchange = () => {
+    item.quantity = parseFloat(qtyInput.value) || 1;
+    item.unit_price = Number((item.line_total / item.quantity).toFixed(2));
+    handleReauditAndSplit();
+  };
+  tdQty.appendChild(qtyInput);
+
+  const tdPrice = document.createElement("td");
+  const priceInput = document.createElement("input");
+  priceInput.type = "number";
+  priceInput.step = "0.01";
+  priceInput.value = Number(item.line_total).toFixed(2);
+  priceInput.onchange = () => {
+    item.line_total = parseFloat(priceInput.value) || 0;
+    item.unit_price =
+      item.quantity > 0 ? Number((item.line_total / item.quantity).toFixed(2)) : item.line_total;
+    item.confidence = "high";
+    item.visual_note = tr("humanVerifiedNote");
+    handleReauditAndSplit();
+  };
+  tdPrice.appendChild(priceInput);
+
+  const tdAssign = document.createElement("td");
+  tdAssign.appendChild(buildAssignmentPills(item));
+
+  const tdDelete = document.createElement("td");
+  const delBtn = document.createElement("button");
+  delBtn.type = "button";
+  delBtn.className = "item-delete-btn";
+  delBtn.title = tr("removeStrayTitle");
+  delBtn.innerHTML = "&times;";
+  delBtn.onclick = () => {
+    state.receipt.items = state.receipt.items.filter((entry) => entry.id !== item.id);
+    delete state.assignments[item.id];
+    handleReauditAndSplit();
+  };
+  tdDelete.appendChild(delBtn);
+
+  trRow.append(tdName, tdQty, tdPrice, tdAssign, tdDelete);
+  return trRow;
+}
+
+/**
+ * Render editable receipt line items and synchronize footer totals inputs.
  */
 function renderItemsTable() {
   const tbody = byId("itemsTbody");
@@ -582,97 +732,7 @@ function renderItemsTable() {
   const lowConfSet = new Set(state.audit?.low_confidence_item_ids || []);
 
   state.receipt.items.forEach((item) => {
-    const trRow = document.createElement("tr");
-    const isHealed = Boolean(item.visual_note && item.visual_note.includes("Auto-corrected"));
-
-    if (lowConfSet.has(item.id)) {
-      trRow.className = "flagged";
-    } else if (isHealed) {
-      trRow.className = "healed-row";
-    }
-
-    const badge = isHealed
-      ? `<span class="mini-badge mb-healed">${escapeHtml(tr("badgeFixed"))}</span>`
-      : item.confidence === "low"
-      ? `<span class="mini-badge mb-low">${escapeHtml(tr("badgeLow"))}</span>`
-      : item.confidence === "medium"
-      ? `<span class="mini-badge mb-med">${escapeHtml(tr("badgeMed"))}</span>`
-      : "";
-
-    const tdName = document.createElement("td");
-    const nameRow = document.createElement("div");
-    nameRow.style.display = "flex";
-    nameRow.style.alignItems = "center";
-    nameRow.style.gap = "4px";
-
-    const nameInput = document.createElement("input");
-    nameInput.type = "text";
-    nameInput.className = "item-name-input";
-    nameInput.value = item.name;
-    nameInput.onchange = () => {
-      item.name = nameInput.value.trim() || tr("manualItemName");
-      refreshSplitCards();
-    };
-    nameRow.appendChild(nameInput);
-    if (badge) {
-      const badgeWrap = document.createElement("span");
-      badgeWrap.innerHTML = badge;
-      nameRow.appendChild(badgeWrap);
-    }
-    tdName.appendChild(nameRow);
-    if (item.visual_note) {
-      const noteDiv = document.createElement("div");
-      noteDiv.className = "item-note";
-      noteDiv.textContent = item.visual_note;
-      tdName.appendChild(noteDiv);
-    }
-
-    const tdQty = document.createElement("td");
-    const qtyInput = document.createElement("input");
-    qtyInput.type = "number";
-    qtyInput.step = "1";
-    qtyInput.style.width = "56px";
-    qtyInput.value = item.quantity;
-    qtyInput.onchange = () => {
-      item.quantity = parseFloat(qtyInput.value) || 1;
-      item.unit_price = Number((item.line_total / item.quantity).toFixed(2));
-      handleReauditAndSplit();
-    };
-    tdQty.appendChild(qtyInput);
-
-    const tdPrice = document.createElement("td");
-    const priceInput = document.createElement("input");
-    priceInput.type = "number";
-    priceInput.step = "0.01";
-    priceInput.value = Number(item.line_total).toFixed(2);
-    priceInput.onchange = () => {
-      item.line_total = parseFloat(priceInput.value) || 0;
-      item.unit_price =
-        item.quantity > 0 ? Number((item.line_total / item.quantity).toFixed(2)) : item.line_total;
-      item.confidence = "high";
-      item.visual_note = tr("humanVerifiedNote");
-      handleReauditAndSplit();
-    };
-    tdPrice.appendChild(priceInput);
-
-    const tdAssign = document.createElement("td");
-    tdAssign.appendChild(buildAssignmentPills(item));
-
-    const tdDelete = document.createElement("td");
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "item-delete-btn";
-    delBtn.title = tr("removeStrayTitle");
-    delBtn.innerHTML = "&times;";
-    delBtn.onclick = () => {
-      state.receipt.items = state.receipt.items.filter((entry) => entry.id !== item.id);
-      delete state.assignments[item.id];
-      handleReauditAndSplit();
-    };
-    tdDelete.appendChild(delBtn);
-
-    trRow.append(tdName, tdQty, tdPrice, tdAssign, tdDelete);
-    tbody.appendChild(trRow);
+    tbody.appendChild(buildItemRow(item, lowConfSet));
   });
 
   byId("fSubtotal").value =
@@ -773,6 +833,29 @@ function buildAssignmentsPayload() {
 }
 
 /**
+ * Build a localized plain-text split summary for clipboard sharing.
+ * @param {Object} data SplitResponse from /api/split.
+ * @returns {string} Localized plain-text bill split summary.
+ */
+function formatLocalizedSplitText(data) {
+  if (state.lang === "en") {
+    return data.summary_text;
+  }
+  const lines = [
+    tr("copySplitHeader", { merchant: state.receipt.merchant }),
+    `${tr("grandTotalLabel")} ${data.currency} ${data.grand_total.toFixed(2)}`,
+    "------------------------------------------",
+  ];
+  data.shares.forEach((share) => {
+    lines.push(
+      `${share.diner}: ${data.currency} ${share.total_owed.toFixed(2)} ` +
+        `(${tr("shareMetaItems")} ${share.items_subtotal.toFixed(2)})`
+    );
+  });
+  return lines.join("\n");
+}
+
+/**
  * Request penny-exact per-diner totals from the backend and render share cards.
  * @returns {Promise<void>}
  */
@@ -789,7 +872,7 @@ async function refreshSplitCards() {
     extra_split_mode: byId("extraMode").value,
   });
   state.lastSplitData = data;
-  state.lastSplitText = data.summary_text;
+  state.lastSplitText = formatLocalizedSplitText(data);
 
   const pennySuffix = data.penny_adjustment_note
     ? ` · ${escapeHtml(data.penny_adjustment_note)}`
@@ -865,6 +948,41 @@ async function addCurrentReceiptToTrip() {
 }
 
 /**
+ * Format a localized plain-text trip settlement summary for clipboard sharing.
+ * @param {Object} data TripSettlementResponse from /api/settle.
+ * @returns {string} Localized settlement instructions.
+ */
+function formatLocalizedTripText(data) {
+  if (state.lang === "en") {
+    return data.summary_text;
+  }
+  const lines = [
+    tr("copyTripHeader", { count: data.receipt_count }),
+    "==============================================",
+  ];
+  data.settlements.forEach((group) => {
+    lines.push(
+      tr("ledgerMeta", {
+        currency: group.currency,
+        count: group.receipt_count,
+        total: group.total_spend.toFixed(2),
+      })
+    );
+    if (group.transfers.length === 0) {
+      lines.push(`  ${tr("allSettled")}`);
+    } else {
+      group.transfers.forEach((tx) => {
+        lines.push(
+          `  ${tx.from_diner} ${tr("paysVerb")} ${tx.to_diner}: ` +
+            `${group.currency} ${tx.amount.toFixed(2)}`
+        );
+      });
+    }
+  });
+  return lines.join("\n");
+}
+
+/**
  * Call POST /api/settle and render per-currency net balances and transfer cards.
  * @returns {Promise<void>}
  */
@@ -899,7 +1017,7 @@ async function refreshTripSettlement() {
   });
 
   const data = await requestTripSettlement({ receipts: state.tripReceipts });
-  state.lastTripText = data.summary_text;
+  state.lastTripText = formatLocalizedTripText(data);
 
   const body = byId("tripSettlementBody");
   body.innerHTML = "";
@@ -910,7 +1028,8 @@ async function refreshTripSettlement() {
 
     const balancesHtml = group.balances
       .map((bal) => {
-        const cls = bal.net_balance > 0.005 ? "bal-pos" : bal.net_balance < -0.005 ? "bal-neg" : "";
+        const cls =
+          bal.net_balance > 0.005 ? "bal-pos" : bal.net_balance < -0.005 ? "bal-neg" : "";
         const sign = bal.net_balance >= 0 ? "+" : "";
         return (
           `<span class="bal-chip ${cls}">` +
@@ -963,9 +1082,38 @@ function renderWorkspace() {
 }
 
 /**
- * Bind DOM event listeners for language switching, edits, exports, and trip ledger.
+ * Apply a quick tip percentage against receipt subtotal and update grand total live.
+ * @param {number} pct Whole-number tip percentage (e.g., 15 for 15%).
  */
-function bindEvents() {
+function applyQuickTipPct(pct) {
+  if (!state.receipt) {
+    return;
+  }
+  syncTotalsFromInputs();
+  const base =
+    state.receipt.subtotal != null
+      ? state.receipt.subtotal
+      : state.receipt.items.reduce((acc, it) => acc + Number(it.line_total || 0), 0);
+  const newTip = Number((base * (pct / 100)).toFixed(2));
+  state.receipt.tip = newTip;
+  state.receipt.total = Number(
+    (
+      base +
+      Number(state.receipt.tax || 0) +
+      Number(state.receipt.service_charge || 0) +
+      newTip -
+      Math.abs(Number(state.receipt.discount || 0))
+    ).toFixed(2)
+  );
+  byId("fTip").value = newTip.toFixed(2);
+  byId("fTotal").value = state.receipt.total.toFixed(2);
+  handleReauditAndSplit();
+}
+
+/**
+ * Bind diner management, inline item creation, rotation, redaction, and tip controls.
+ */
+function bindReceiptControls() {
   byId("langToggleBtn").onclick = () => {
     state.lang = state.lang === "en" ? "zh" : "en";
     saveLang(state.lang);
@@ -982,6 +1130,12 @@ function bindEvents() {
     persistSessionState();
     renderWorkspace();
   };
+
+  byId("newDinerInput").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      byId("addDinerBtn").click();
+    }
+  });
 
   byId("addItemBtn").onclick = () => {
     if (!state.receipt) {
@@ -1002,11 +1156,9 @@ function bindEvents() {
   };
 
   byId("rotateRescanBtn").onclick = () => {
-    if (!state.uploadedFile) {
-      return;
+    if (state.uploadedFile) {
+      runUploadedAnalysis(state.uploadedFile, (state.uploadRotationDeg + 90) % 360);
     }
-    const nextDeg = (state.uploadRotationDeg + 90) % 360;
-    runUploadedAnalysis(state.uploadedFile, nextDeg);
   };
 
   byId("toggleRedactBtn").onclick = () => {
@@ -1019,51 +1171,25 @@ function bindEvents() {
 
   byId("downloadRedactedBtn").onclick = () => {
     const url = state.analysis?.redacted_preview_data_url;
-    if (!url || !state.receipt) {
-      return;
+    if (url && state.receipt) {
+      downloadDataUrlPng(url, state.receipt.merchant);
     }
-    downloadDataUrlPng(url, state.receipt.merchant);
   };
 
   document.querySelectorAll(".tip-pct-btn").forEach((btn) => {
-    btn.onclick = () => {
-      if (!state.receipt) {
-        return;
-      }
-      syncTotalsFromInputs();
-      const pct = Number(btn.dataset.pct) / 100;
-      const base =
-        state.receipt.subtotal != null
-          ? state.receipt.subtotal
-          : state.receipt.items.reduce((acc, it) => acc + Number(it.line_total || 0), 0);
-      const newTip = Number((base * pct).toFixed(2));
-      state.receipt.tip = newTip;
-      state.receipt.total = Number(
-        (
-          base +
-          Number(state.receipt.tax || 0) +
-          Number(state.receipt.service_charge || 0) +
-          newTip -
-          Math.abs(Number(state.receipt.discount || 0))
-        ).toFixed(2)
-      );
-      byId("fTip").value = newTip.toFixed(2);
-      byId("fTotal").value = state.receipt.total.toFixed(2);
-      handleReauditAndSplit();
-    };
-  });
-
-  byId("newDinerInput").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      byId("addDinerBtn").click();
-    }
+    btn.onclick = () => applyQuickTipPct(Number(btn.dataset.pct));
   });
 
   byId("reauditBtn").onclick = handleReauditAndSplit;
   TOTAL_INPUT_IDS.forEach((id) => {
     byId(id).addEventListener("change", handleReauditAndSplit);
   });
+}
 
+/**
+ * Bind copy, PNG/CSV export, trip ledger buttons, and drag-and-drop photo upload.
+ */
+function bindExportAndUploadEvents() {
   byId("extraMode").addEventListener("change", refreshSplitCards);
   byId("saveTripBtn").onclick = addCurrentReceiptToTrip;
 
@@ -1079,22 +1205,20 @@ function bindEvents() {
   };
 
   byId("pngBtn").onclick = () => {
-    if (!state.receipt || !state.lastSplitData) {
-      return;
+    if (state.receipt && state.lastSplitData) {
+      downloadSplitCardPng(
+        state.receipt,
+        state.lastSplitData,
+        Boolean(state.audit?.passed),
+        state.lang
+      );
     }
-    downloadSplitCardPng(
-      state.receipt,
-      state.lastSplitData,
-      Boolean(state.audit?.passed),
-      state.lang
-    );
   };
 
   byId("csvBtn").onclick = () => {
-    if (!state.receipt || !state.lastSplitData) {
-      return;
+    if (state.receipt && state.lastSplitData) {
+      downloadSplitCsv(state.receipt, state.lastSplitData);
     }
-    downloadSplitCsv(state.receipt, state.lastSplitData);
   };
 
   byId("copyTripBtn").onclick = async () => {
@@ -1141,7 +1265,8 @@ function bindEvents() {
   });
 }
 
-bindEvents();
+bindReceiptControls();
+bindExportAndUploadEvents();
 applyLanguage();
 refreshHealth();
 loadSampleCards();

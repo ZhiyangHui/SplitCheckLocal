@@ -65,4 +65,26 @@ for d in ['.', 'backend', 'docs', 'eval', 'frontend', 'samples', 'scripts', 'tes
 print('PASS: 0 stray Chinese characters & all 8 README.md files verified')
 "
 
+echo "=== 6. Line-length check (<= 100 chars across Python & JS) ==="
+"$PYTHON_BIN" -c "
+from pathlib import Path
+
+root = Path('.')
+violations = []
+targets = (
+    list(root.glob('backend/*.py'))
+    + list(root.glob('eval/*.py'))
+    + list(root.glob('scripts/*.py'))
+    + list(root.glob('tests/*.py'))
+    + list(root.glob('frontend/*.js'))
+)
+for p in sorted(targets):
+    for lineno, line in enumerate(p.read_text(encoding='utf-8').splitlines(), start=1):
+        if len(line) > 100:
+            violations.append(f'{p}:{lineno} ({len(line)} chars)')
+
+assert not violations, 'Line length > 100 chars:\n' + '\n'.join(violations)
+print(f'PASS: {len(targets)} Python/JS source files all <= 100 chars per line')
+"
+
 echo "ALL OFFLINE VERIFICATION GATES PASSED."
