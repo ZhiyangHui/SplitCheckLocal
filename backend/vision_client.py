@@ -80,17 +80,19 @@ PASS1_PROMPT = (
     '  "uncertainty_notes": ["list any faded, smudged, or blurry regions"]\n'
     "}\n\n"
     "Strict rules:\n"
-    "- Extract every line item shown on the receipt. Do NOT include subtotal, tax, "
-    'service charge, tip, discount, or grand total inside "items".\n'
-    "- Normalize currency symbols into 3-letter ISO codes "
-    "(e.g., HK$ -> HKD, US$ -> USD, RMB -> CNY, EUR, GBP, JPY, MOP).\n"
-    "- For bilingual or international receipts, keep dish names concise and faithful, "
-    "and map service fees or tea/table charges cleanly.\n"
-    '- "discount" must be a positive number (e.g., 20.00 if shown as -20.00).\n'
-    '- If a line has "2x Item @ 5.50 ... 11.00", set quantity=2, unit_price=5.50, '
-    "line_total=11.00.\n"
-    '- If a price digit is blurry, faded, or stained, set confidence="low" on that '
-    "item and explain in visual_note. Never invent hidden items."
+    "- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total "
+    'inside "items").\n'
+    "- Currency: use the primary 3-letter ISO code printed next to items/Total "
+    "(HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); "
+    "ignore secondary exchange lines.\n"
+    "- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n"
+    "- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or "
+    "'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n"
+    '- "discount" must be positive (e.g., 20.00 if printed as -20.00).\n'
+    '- Multi-qty lines: if explicit "@ unit_price" is printed, compute line_total=qty*unit_price. '
+    "If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total "
+    "(do NOT multiply by qty again).\n"
+    '- Mark blurry/stained prices confidence="low" with visual_note. Never invent hidden items.'
 )
 
 # Pass-2A prompt targeting only the 3x zoomed right-aligned price strip
@@ -99,12 +101,17 @@ PASS2_PRICE_COLUMN_PROMPT = (
     "receipt price column.\n"
     "Inspect each digit carefully under blur "
     "(especially 0 vs 8, 3 vs 8, 5 vs 6, 1 vs 7, 2 vs 3).\n"
-    "Return ONLY a JSON array of numbers in exact top-to-bottom order "
+    "Remove thousands commas inside numbers (write 38000 instead of 38,000) and use '.' "
+    "only for decimals.\n"
+    "Return ONLY a JSON array of plain numbers in exact top-to-bottom order "
     "(no commentary or markdown), e.g. [18.80, 17.50, 17.20, 76.00, 6.46, 12.00, 94.46]."
 )
 
 VALID_CONFIDENCE_LEVELS = {"high", "medium", "low"}
 VALID_IMAGE_QUALITIES = {"clear", "moderate", "blurry_or_damaged"}
+THOUSANDS_SCALE_FACTOR = 1000.0
+THOUSANDS_RATIO_MIN = 900.0
+THOUSANDS_RATIO_MAX = 1100.0
 
 # Common printed currency labels mapped to standard 3-letter ISO codes
 CURRENCY_ALIASES: dict[str, str] = {
@@ -120,6 +127,14 @@ CURRENCY_ALIASES: dict[str, str] = {
     "YEN": "JPY",
     "EUR": "EUR",
     "GBP": "GBP",
+    "CHF": "CHF",
+    "RP": "IDR",
+    "RP.": "IDR",
+    "IDR": "IDR",
+    "KRW": "KRW",
+    "THB": "THB",
+    "RM": "MYR",
+    "MYR": "MYR",
     "SGD$": "SGD",
     "S$": "SGD",
     "A$": "AUD",
@@ -150,6 +165,22 @@ def normalize_currency_code(raw_currency: Any) -> str:
     return token[:6]
 
 
+def _sanitize_unquoted_thousands(json_text: str) -> str:
+    """Strip unquoted thousands commas inside JSON numeric values (e.g. ': 194,000' -> ': 194000').
+
+    Args:
+        json_text: Raw JSON string that may contain comma-grouped numbers emitted by a VLM.
+
+    Returns:
+        Sanitized JSON string with unquoted numeric thousands commas removed.
+    """
+    pattern = re.compile(r"(:\s*-?\d+),(\d{3})(?=\s*(?:[,}\]]|\r?\n))")
+    cleaned = json_text
+    while pattern.search(cleaned):
+        cleaned = pattern.sub(r"\1\2", cleaned)
+    return cleaned
+
+
 def _extract_json_block(raw_text: str) -> Any:
     """Extract and parse the first JSON object or array from raw model text.
 
@@ -164,18 +195,60 @@ def _extract_json_block(raw_text: str) -> Any:
     """
     text = raw_text.strip()
     fence_match = re.search(r"```(?:json)?\s*([\{\[].*?[\}\]])\s*```", text, flags=re.DOTALL)
-    if fence_match:
-        return json.loads(fence_match.group(1))
+    candidate = fence_match.group(1) if fence_match else text
 
-    obj_start, obj_end = text.find("{"), text.rfind("}")
-    arr_start, arr_end = text.find("["), text.rfind("]")
-    if arr_start != -1 and (obj_start == -1 or arr_start < obj_start) and arr_end > arr_start:
-        return json.loads(text[arr_start : arr_end + 1])
+    if not fence_match:
+        obj_start, obj_end = text.find("{"), text.rfind("}")
+        arr_start, arr_end = text.find("["), text.rfind("]")
+        if arr_start != -1 and (obj_start == -1 or arr_start < obj_start) and arr_end > arr_start:
+            candidate = text[arr_start : arr_end + 1]
+        elif obj_start != -1 and obj_end > obj_start:
+            candidate = text[obj_start : obj_end + 1]
 
-    if obj_start != -1 and obj_end > obj_start:
-        return json.loads(text[obj_start : obj_end + 1])
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        return json.loads(_sanitize_unquoted_thousands(candidate))
 
-    return json.loads(text)
+
+def _parse_price_array(raw_text: str) -> list[float]:
+    """Parse a Pass-2A price list, tolerating thousands commas and European decimals.
+
+    Args:
+        raw_text: Raw model response expected to contain a JSON-like array of numbers.
+
+    Returns:
+        Ordered list of parsed float values.
+
+    Raises:
+        ValueError: If no numeric array can be extracted from raw_text.
+    """
+    text = raw_text.strip()
+    fence_match = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", text, flags=re.DOTALL)
+    segment = fence_match.group(1) if fence_match else text
+    arr_start, arr_end = segment.find("["), segment.rfind("]")
+    if arr_start != -1 and arr_end > arr_start:
+        segment = segment[arr_start : arr_end + 1]
+
+    # Collapse thousands-grouping commas (e.g., 38,000 -> 38000) before JSON parsing
+    sanitized = segment
+    while re.search(r"(\d),(\d{3})(?!\d)", sanitized):
+        sanitized = re.sub(r"(\d),(\d{3})(?!\d)", r"\1\2", sanitized)
+
+    # Convert tight European decimal commas (e.g., 12,50 -> 12.50; leaves ", " intact)
+    sanitized = re.sub(r"(\d),(\d{2})(?!\d)", r"\1.\2", sanitized)
+
+    try:
+        parsed = json.loads(sanitized)
+        if isinstance(parsed, list):
+            return [v for v in (_to_float(x, None) for x in parsed) if v is not None]
+    except json.JSONDecodeError:
+        pass
+
+    tokens = re.findall(r"-?\d+(?:\.\d+)?", sanitized)
+    if not tokens:
+        raise ValueError("Pass 2A returned no readable numeric prices")
+    return [float(tok) for tok in tokens]
 
 
 def _to_float(val: Any, default: float | None = 0.0) -> float | None:
@@ -193,7 +266,12 @@ def _to_float(val: Any, default: float | None = 0.0) -> float | None:
     if isinstance(val, (int, float)):
         return float(val)
 
-    cleaned = re.sub(r"[^0-9.\-]", "", str(val))
+    text = str(val).strip()
+    while re.search(r"(\d),(\d{3})(?!\d)", text):
+        text = re.sub(r"(\d),(\d{3})(?!\d)", r"\1\2", text)
+    text = re.sub(r"(\d),(\d{2})(?!\d)", r"\1.\2", text)
+
+    cleaned = re.sub(r"[^0-9.\-]", "", text)
     if not cleaned or cleaned in {"-", ".", "-."}:
         return default
 
@@ -213,7 +291,10 @@ def _parse_single_item(idx: int, entry: dict[str, Any]) -> ReceiptItem:
     Returns:
         Validated ReceiptItem with reconciled unit_price and confidence level.
     """
-    name = str(entry.get("name") or f"Item {idx}").strip()
+    raw_name = str(entry.get("name") or f"Item {idx}").strip()
+    # Strip attached quantity prefixes like "2xLatte Macchiato" -> "Latte Macchiato"
+    stripped_name = re.sub(r"^\s*\d+\s*[xX\u00d7]\s*", "", raw_name).strip()
+    name = stripped_name or raw_name
     qty = _to_float(entry.get("quantity"), 1.0)
     if qty is None or qty <= 0:
         qty = 1.0
@@ -375,6 +456,138 @@ def _apply_price_combo(
     return candidate, changed
 
 
+def _detect_pass2_divisor(
+    raw_receipt: ParsedReceipt,
+    pass2_item_prices: list[float],
+) -> float:
+    """Detect whether Pass 2 prices are 1000x larger than Pass 1 due to thousands separators.
+
+    Args:
+        raw_receipt: Pass-1 parsed receipt whose scale anchors subtotal/total fields.
+        pass2_item_prices: Raw Pass-2 prices aligned to receipt items.
+
+    Returns:
+        1000.0 if Pass 2 is scaled up by thousands relative to Pass 1, else 1.0.
+    """
+    ratios = [
+        p2 / item.line_total
+        for item, p2 in zip(raw_receipt.items, pass2_item_prices)
+        if item.line_total > 0 and p2 > 0
+    ]
+    if not ratios:
+        return 1.0
+
+    k_up = sum(1 for r in ratios if THOUSANDS_RATIO_MIN <= r <= THOUSANDS_RATIO_MAX)
+    if k_up >= max(1, len(ratios) // 2 + len(ratios) % 2):
+        return THOUSANDS_SCALE_FACTOR
+    return 1.0
+
+
+def _reconcile_tax_inclusive(
+    raw_receipt: ParsedReceipt,
+) -> tuple[ParsedReceipt | None, CorrectionStep | None]:
+    """Detect VAT/GST/MwSt-inclusive receipts where printed tax is already inside item prices.
+
+    Args:
+        raw_receipt: ParsedReceipt that failed grand-total check by approximately +tax.
+
+    Returns:
+        Tuple of (normalized receipt with additive tax=0.0, CorrectionStep) or (None, None).
+    """
+    if raw_receipt.tax <= PRICE_ROUNDING_TOLERANCE or raw_receipt.total is None:
+        return None, None
+    if audit_receipt(raw_receipt).passed:
+        return None, None
+
+    cand = raw_receipt.model_copy(deep=True)
+    included_tax = round_currency(cand.tax)
+    cand.tax = 0.0
+    if not audit_receipt(cand).passed:
+        return None, None
+
+    note = f"Tax-inclusive receipt: {included_tax:.2f} tax already included in printed total."
+    if note not in cand.uncertainty_notes:
+        cand.uncertainty_notes.append(note)
+
+    step = CorrectionStep(
+        stage="Deterministic Tax-Inclusive Audit",
+        action="detected_tax_inclusive_receipt",
+        detail=(
+            f"Printed tax ({included_tax:.2f}) is already included inside item prices and "
+            f"grand total ({cand.total:.2f}); set additive tax to 0.00 to avoid double-charging."
+        ),
+        changed_fields=[f"tax: {included_tax:.2f} -> 0.00 (already included in Total)"],
+    )
+    return cand, step
+
+
+def _reconcile_qty_double_count(
+    raw_receipt: ParsedReceipt,
+) -> tuple[ParsedReceipt | None, CorrectionStep | None]:
+    """Resolve multi-quantity lines where a printed line_total was mistakenly multiplied by qty.
+
+    Args:
+        raw_receipt: Pass-1 ParsedReceipt that failed deterministic math checks.
+
+    Returns:
+        Tuple of (reconciled receipt, CorrectionStep) if a unique exact fix exists,
+        otherwise (None, None).
+    """
+    if audit_receipt(raw_receipt).passed:
+        return None, None
+
+    suspect_indices = [
+        idx
+        for idx, item in enumerate(raw_receipt.items)
+        if item.quantity > 1
+        and item.unit_price is not None
+        and item.unit_price > 0
+        and abs(item.line_total - round_currency(item.quantity * item.unit_price))
+        <= PRICE_ROUNDING_TOLERANCE
+    ]
+    if not suspect_indices or len(suspect_indices) > MAX_DISPUTED_ITEMS_FOR_SEARCH:
+        return None, None
+
+    valid: list[tuple[ParsedReceipt, list[str]]] = []
+    for mask in itertools.product((False, True), repeat=len(suspect_indices)):
+        if not any(mask):
+            continue
+        cand = raw_receipt.model_copy(deep=True)
+        changes: list[str] = []
+        for idx, convert in zip(suspect_indices, mask):
+            if not convert:
+                continue
+            item = cand.items[idx]
+            old_total = item.line_total
+            printed_total = round_currency(item.unit_price or old_total)
+            item.line_total = printed_total
+            item.unit_price = round_currency(printed_total / item.quantity)
+            item.visual_note = (
+                f"Auto-corrected extended line price: {old_total:.2f} -> {printed_total:.2f} "
+                "(printed price already includes quantity)"
+            )
+            changes.append(
+                f"{item.name}: {old_total:.2f} -> {printed_total:.2f} (extended price, not unit)"
+            )
+        if audit_receipt(cand).passed:
+            valid.append((cand, changes))
+
+    if len(valid) != 1:
+        return None, None
+
+    solved, changed_fields = valid[0]
+    step = CorrectionStep(
+        stage="Deterministic Qty-Column Audit",
+        action="resolved_extended_line_price",
+        detail=(
+            "Resolved multi-quantity extended-price ambiguity using receipt math invariants "
+            "(printed rightmost price already reflected total for quantity)."
+        ),
+        changed_fields=changed_fields,
+    )
+    return solved, step
+
+
 def _reconcile_multiview_prices(
     raw_receipt: ParsedReceipt,
     pass2_numbers: list[float],
@@ -401,7 +614,8 @@ def _reconcile_multiview_prices(
             changed_fields=[],
         )
 
-    pass2_prices = [round_currency(num) for num in pass2_numbers[:n_items]]
+    scale_div = _detect_pass2_divisor(raw_receipt, pass2_numbers[:n_items])
+    pass2_prices = [round_currency(num / scale_div) for num in pass2_numbers[:n_items]]
     disputed_indices: list[int] = []
     choices: list[list[float]] = []
 
@@ -414,6 +628,44 @@ def _reconcile_multiview_prices(
             choices.append([p1])
 
     if not disputed_indices:
+        current_audit = audit_receipt(raw_receipt)
+        if current_audit.passed:
+            return None, CorrectionStep(
+                stage=stage,
+                action="views_agreed_confirmed",
+                detail=(
+                    "Both full-page Pass 1 and 3x zoomed price strip agreed on every price "
+                    "and satisfied all math invariants."
+                ),
+                changed_fields=[],
+            )
+
+        # Recover an omitted footer tax (e.g., local PB1/VAT) if observed verbatim in Pass 2
+        if (
+            raw_receipt.tax <= PRICE_EXACT_EPSILON
+            and raw_receipt.total is not None
+            and abs(current_audit.subtotal_delta) <= PRICE_ROUNDING_TOLERANCE
+        ):
+            missing_tax = round_currency(raw_receipt.total - current_audit.computed_grand_total)
+            footer_nums = [round_currency(num / scale_div) for num in pass2_numbers[n_items:]]
+            if missing_tax > PRICE_ROUNDING_TOLERANCE and any(
+                abs(val - missing_tax) <= PRICE_ROUNDING_TOLERANCE for val in footer_nums
+            ):
+                solved = raw_receipt.model_copy(deep=True)
+                solved.tax = missing_tax
+                if audit_receipt(solved).passed:
+                    return solved, CorrectionStep(
+                        stage=stage,
+                        action="recovered_missing_footer_tax",
+                        detail=(
+                            f"Items matched subtotal, and 3x zoomed strip observed footer tax "
+                            f"({missing_tax:.2f}) completing grand total ({solved.total:.2f})."
+                        ),
+                        changed_fields=[
+                            f"tax: 0.00 -> {missing_tax:.2f} (from 3x zoomed footer)"
+                        ],
+                    )
+
         return None, CorrectionStep(
             stage=stage,
             action="views_agreed_still_mismatched",
@@ -429,12 +681,8 @@ def _reconcile_multiview_prices(
             changed_fields=[],
         )
 
-    valid = [
-        (cand, diffs)
-        for combo in itertools.product(*choices)
-        for cand, diffs in [_apply_price_combo(raw_receipt, combo)]
-        if audit_receipt(cand).passed
-    ]
+    combos = [_apply_price_combo(raw_receipt, combo) for combo in itertools.product(*choices)]
+    valid = [(cand, diffs) for cand, diffs in combos if audit_receipt(cand).passed]
 
     if len(valid) == 1:
         solved, changed_fields = valid[0]
@@ -442,16 +690,42 @@ def _reconcile_multiview_prices(
             f"item[{i + 1}] ({raw_receipt.items[i].line_total:.2f} vs {pass2_prices[i]:.2f})"
             for i in disputed_indices
         )
+        sub_txt = f"{solved.subtotal:.2f}" if solved.subtotal is not None else "N/A"
+        tot_txt = f"{solved.total:.2f}" if solved.total is not None else "N/A"
         return solved, CorrectionStep(
             stage=stage,
             action="unique_math_verified_correction",
             detail=(
                 f"Disputed readings between Pass 1 and 3x zoomed strip: {disputed_desc}. "
-                f"Exactly 1 combination satisfied subtotal ({solved.subtotal:.2f}) and "
-                f"grand total ({solved.total:.2f}) with zero invented digits."
+                f"Exactly 1 combination satisfied subtotal ({sub_txt}) and "
+                f"grand total ({tot_txt}) with zero invented digits."
             ),
             changed_fields=changed_fields,
         )
+
+    # Partial recovery: fix line items when a unique combo satisfies the printed subtotal
+    if len(valid) == 0 and raw_receipt.subtotal is not None:
+        sub_valid = [
+            (cand, diffs)
+            for cand, diffs in combos
+            if diffs
+            and abs(
+                round_currency(sum(it.line_total for it in cand.items))
+                - round_currency(raw_receipt.subtotal)
+            )
+            <= PRICE_ROUNDING_TOLERANCE
+        ]
+        if len(sub_valid) == 1:
+            solved, changed_fields = sub_valid[0]
+            return solved, CorrectionStep(
+                stage=stage,
+                action="partial_subtotal_verified_correction",
+                detail=(
+                    f"Fixed line items to match printed subtotal ({solved.subtotal:.2f}) from "
+                    "3x zoomed strip; remaining total/tax discrepancy still requires review."
+                ),
+                changed_fields=changed_fields,
+            )
 
     action = "ambiguous_multiple_solutions" if len(valid) > 1 else "no_exact_match_found"
     detail = (
@@ -498,13 +772,10 @@ async def _run_pass2a_price_strip(
     )
 
     try:
-        parsed_nums = _extract_json_block(raw_text)
-        if not isinstance(parsed_nums, list):
-            raise ValueError("Pass 2A did not return a JSON array of numbers")
-        clean_nums = [v for v in (_to_float(x, None) for x in parsed_nums) if v is not None]
+        clean_nums = _parse_price_array(raw_text)
         reconciled, step = _reconcile_multiview_prices(raw_receipt, clean_nums)
         return reconciled, step, trace, crop_url
-    except (json.JSONDecodeError, ValueError) as exc:
+    except ValueError as exc:
         logger.warning("Failed to parse Pass-2A zoomed price array: %s", exc)
         step = CorrectionStep(
             stage="Pass 2A (Zoomed Price-Column Re-Read)",
@@ -647,16 +918,31 @@ async def analyze_receipt_image(
         final_receipt = raw_receipt.model_copy(deep=True)
         final_audit = raw_audit
 
+        # Zero-cost deterministic checks: tax-inclusive bills and doubled multi-qty prices
+        if not final_audit.passed and final_receipt.items:
+            tax_fixed, tax_step = _reconcile_tax_inclusive(final_receipt)
+            if tax_fixed is not None and tax_step is not None:
+                final_receipt = tax_fixed
+                final_audit = audit_receipt(final_receipt)
+                corrections.append(tax_step)
+
+        if not final_audit.passed and final_receipt.items:
+            qty_fixed, qty_step = _reconcile_qty_double_count(final_receipt)
+            if qty_fixed is not None and qty_step is not None:
+                final_receipt = qty_fixed
+                final_audit = audit_receipt(final_receipt)
+                corrections.append(qty_step)
+
         trigger_pass2 = (
-            not raw_audit.passed
-            or bool(raw_audit.low_confidence_item_ids)
-            or raw_receipt.image_quality == "blurry_or_damaged"
+            not final_audit.passed
+            or bool(final_audit.low_confidence_item_ids)
+            or final_receipt.image_quality == "blurry_or_damaged"
         )
-        if trigger_pass2 and raw_receipt.items:
+        if trigger_pass2 and final_receipt.items:
             rec_2a, step_2a, trace_2a, pass2_crop_url = await _run_pass2a_price_strip(
                 client,
                 prepared_img,
-                raw_receipt,
+                final_receipt,
                 active,
             )
             traces.append(trace_2a)

@@ -100,6 +100,8 @@ header {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pill.ok {
@@ -232,6 +234,10 @@ main {
 
 .tag-extreme {
   color: #f87171;
+}
+
+.tag-real_world {
+  color: #c4b5fd;
 }
 
 .sample-name {
@@ -462,6 +468,8 @@ input:focus {
   color: var(--muted);
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.12s;
 }
 
@@ -704,6 +712,8 @@ pre {
   font-size: 10.5px;
   font-weight: 700;
   margin-left: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .mb-healed {
@@ -958,4 +968,29 @@ pre {
   background: var(--red-soft);
   color: #fecaca;
   font-size: 13px;
+}
+
+@media (max-width: 520px) {
+  header {
+    padding: 14px 14px;
+  }
+
+  main {
+    padding: 14px 12px 44px;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .pass2-grid,
+  .pass-compare-row,
+  .shares-grid,
+  .trip-settlement-body {
+    grid-template-columns: 1fr;
+  }
+
+  .split-controls {
+    flex-wrap: wrap;
+  }
 }

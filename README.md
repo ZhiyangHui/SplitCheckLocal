@@ -30,12 +30,17 @@ Splitting group restaurant or grocery receipts is an everyday headache, especial
 
 Full per-example screenshots, raw Pass-1 VisionPsy2 outputs, Pass-2 corrections, and failure analysis are in **[RESULTS.md](RESULTS.md)**.
 
-| Example | Difficulty | Pass-1 Result | Pass-2 Triggered | Final Outcome |
+| Example | Difficulty | Pass-1 Result | Pass-2 / Audit Self-Heal | Final Outcome |
 |---|---|---|---|---|
-| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4 items) | No | **PASS (4/4)** (~2.0 s) |
-| 2. Multi-Qty Dim Sum + 10% Service + Discount (HKD) | `moderate` | PASS (4/4 items) | No | **PASS (4/4)** (~2.0 s) |
-| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (`18.80` -> `18.00`, `-0.80`) | **Yes (Pass 2A)** | **AUTO-HEALED PASS (5/5)** (~2.8 s) |
-| 4. Obscured Price Ink Blot Stress Test (USD) | `extreme` | PASS (3/3 via `@ 12.00` cue, flagged `low`) | **Yes (Pass 2A)** | **VERIFIED + HUMAN REVIEW FLAGGED** (~2.6 s) |
+| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4 items) | None needed | **PASS (4/4)** (~2.2 s) |
+| 2. Multi-Qty Dim Sum + 10% Service + Discount (HKD) | `moderate` | PASS (4/4 items) | None needed | **PASS (4/4)** (~2.1 s) |
+| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (`18.80` -> `18.00`, `-0.80`) | **Pass 2A (3x price strip)** | **AUTO-HEALED PASS (5/5)** (~3.0 s) |
+| 4. Obscured Dual-Price Ink Blot Stress Test (USD) | `extreme` | FAIL (2 obscured prices, `-30.00`) | **Pass 2A + 2B (refused guess)** | **SAFE HUMAN REVIEW FLAGGED** (~3.8 s) |
+| 5. Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.) | `real_world` | FAIL (`+3.85` VAT double-count) | **Tax-Inclusive Audit** | **AUTO-HEALED PASS (4/4)** (~2.3 s) |
+| 6. Real Photo: Crumpled Cafe Receipt + Discount (IDR) | `real_world` | FAIL (`2x` qty doubled `+82,000`) | **Qty Audit + Pass 2A confirm** | **AUTO-HEALED PASS (3/3)** (~2.3 s) |
+| 7. Real Photo: 6-Item Dining + Service + PB1 Tax (IDR) | `real_world` | FAIL (omitted `PB1` tax `-25,585`) | **Pass 2A footer tax recovery** | **AUTO-HEALED PASS (6/6)** (~3.8 s) |
+
+> **Real-World Open-Licensed Benchmark Attributions:** Sample 05 (`05_real_swiss_vat.jpg`) is from Wikimedia Commons (`File:ReceiptSwiss.jpg`, CC BY-SA 3.0); Samples 06 & 07 (`06_real_crumpled_cord.jpg`, `07_real_pb1_tax_cord.jpg`) are pre-redacted real receipts from Naver CLOVA `CORD-v2` (CC-BY-4.0).
 
 ---
 
@@ -102,10 +107,10 @@ Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt
 | `backend/splitter.py` | Penny-exact single-receipt bill splitter |
 | `backend/settlement.py` | Multi-receipt trip ledger and currency-isolated minimum-transfer settler |
 | `backend/main.py` | FastAPI API and zero-build static frontend host |
-| `frontend/` | Offline HTML/CSS/JS UI (`index.html`, `styles.css`, `api.js`, `export.js`, `app.js`) |
+| `frontend/` | Offline HTML/CSS/JS UI (`index.html`, `styles.css`, `i18n.js`, `api.js`, `export.js`, `app.js`) |
 | `eval/run_eval.py` | Reproducible benchmark script writing `RESULTS.md` and `eval/eval_results.json` |
 | `tests/` | Offline `pytest` unit and FastAPI `TestClient` integration tests |
-| `samples/` | Four fictional benchmark receipts (`01`–`04`) and `ground_truth.json` |
+| `samples/` | Four synthetic stress receipts (`01`–`04`), three CC-licensed real photos (`05`–`07`), and `ground_truth.json` |
 | `scripts/` | Model download, sample generation, app launcher, and `verify_all.sh` gate |
 | `docs/DEMO_SCRIPT.md` | 110-second demo storyboard and DoraHacks submission form draft |
 

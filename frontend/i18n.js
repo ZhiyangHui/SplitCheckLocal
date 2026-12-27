@@ -33,6 +33,7 @@ export const TRANSLATIONS = {
     diff_moderate: "moderate",
     diff_tricky: "tricky",
     diff_extreme: "extreme",
+    diff_real_world: "real photo",
     samplePrefix: "Sample",
 
     sec2Title: "2. Receipt Vision & Model Trace",
@@ -64,6 +65,7 @@ export const TRANSLATIONS = {
     addItem: "+ Add Item",
     reauditMath: "Re-Audit Math",
     bannerHealedTitle: "Auto-Healed via Multi-View VisionPsy2 + Math Invariant Verification",
+    bannerHealedDetTitle: "Auto-Healed via Deterministic Receipt Math Audit",
     bannerHealedSub:
       "Pass 1 failed subtotal check (diff {delta}). Pass 2 re-read the 3x zoomed " +
       "price strip locally and resolved the unique math-verified receipt.",
@@ -127,6 +129,12 @@ export const TRANSLATIONS = {
     cardTotalBar: "GRAND TOTAL (RECONCILED)",
     copySplitHeader: "SplitCheckLocal Summary - {merchant}",
     copyTripHeader: "SplitCheckLocal Trip Settlement ({count} receipt(s))",
+    reconcilePennyNote: "Adjusted {cents} cent(s) for exact reconciliation on: {diners}.",
+    reconcileUnbalancedNote:
+      "Receipt total differs from sum of items + extras by {delta}; " +
+      "review totals before settling.",
+    pass2UniqueZh: "",
+    pass2FromStripLabel: "(from 3x zoomed strip)",
   },
 
   zh: {
@@ -153,7 +161,22 @@ export const TRANSLATIONS = {
     diff_moderate: "中等",
     diff_tricky: "困难",
     diff_extreme: "极限",
+    diff_real_world: "真实实拍",
     samplePrefix: "样例",
+    sample_sample_01_title: "清晰西餐账单（USD）",
+    sample_sample_01_desc: "印刷清晰的 4 道菜西餐账单，含消费税与小费。",
+    sample_sample_02_title: "港式点心多份 + 10% 服务费 + 折扣（HKD）",
+    sample_sample_02_desc: "含多份单价乘法、10% 加一服务费与负号会员折扣。",
+    sample_sample_03_title: "模糊倾斜 + 咖啡渍热敏纸（USD）",
+    sample_sample_03_desc: "褪色热敏纸、价格列咖啡渍、折痕阴影、轻微倾斜与对焦模糊。",
+    sample_sample_04_title: "重度墨污遮挡双行价格（极限兜底，USD）",
+    sample_sample_04_desc: "不透明墨迹同时遮盖两行相邻价格，验证系统拒绝瞎猜并交人工核对。",
+    sample_sample_05_title: "真实实拍：瑞士餐厅热敏纸（CHF · 含税价）",
+    sample_sample_05_desc: "木桌实拍真小票（CC BY-SA 3.0）：主币种 CHF、内含 7.6% 增值税与欧元参考汇率。",
+    sample_sample_06_title: "真实实拍：严重揉皱咖啡馆小票（IDR · 折扣）",
+    sample_sample_06_desc: "CORD-v2 真实褶皱小票（CC-BY-4.0）：千分位逗号、多份总价自愈与 10% 折扣。",
+    sample_sample_07_title: "真实实拍：6 道菜餐厅 + 服务费 + PB1 税（IDR）",
+    sample_sample_07_desc: "CORD-v2 手机高清实拍（CC-BY-4.0）：Pass-2 放大价格列自动恢复遗漏税费。",
 
     sec2Title: "2. 小票视觉预览与模型追踪",
     imageLabel: "画质",
@@ -184,6 +207,7 @@ export const TRANSLATIONS = {
     addItem: "+ 添加菜品",
     reauditMath: "重新核验",
     bannerHealedTitle: "已通过多视角 VisionPsy2 + 数学恒等式自动自愈",
+    bannerHealedDetTitle: "已通过确定性收据数学审计自动自愈",
     bannerHealedSub:
       "Pass 1 小计核验未通过（差额 {delta}）。Pass 2 本地重读 3 倍放大价格列，" +
       "唯一锁定满足数学恒等式的精确结果。",
@@ -247,6 +271,25 @@ export const TRANSLATIONS = {
     cardTotalBar: "小票应付总额（精确对平）",
     copySplitHeader: "SplitCheckLocal 分账清单 - {merchant}",
     copyTripHeader: "SplitCheckLocal 多单结账方案（共 {count} 张小票）",
+    reconcilePennyNote: "已微调 {cents} 分以精确对平：{diners}。",
+    reconcileUnbalancedNote: "菜品及附加费合计与小票总额相差 {delta}，请先核对金额后再结账。",
+    pass2UniqueZh:
+      "一轮与 3 倍放大价格列存在分歧项：{disputes}。" +
+      "在真实视觉读数中仅存在唯一组合同时满足小计（{sub}）与总额（{tot}）恒等式，零数字编造。",
+    pass2FromStripLabel: "（来自 3 倍放大价格列）",
+    pass2FromFooterLabel: "（来自 3 倍放大底部税费）",
+    pass2ExtPriceLabel: "（打印价已含数量，非单价）",
+    pass2TaxInclLabel: "（已内含于总价，免重复加税）",
+    pass2HealedRowZh: "已由 Pass 1 ({oldVal}) 自动修正为 Pass 2 放大重读 ({newVal})（通过数学恒等式验证）",
+    pass2ExtRowZh: "已自动修正多份行总价：{oldVal} -> {newVal}（打印价格已包含数量）",
+    pass2ViewsConfirmedZh: "一轮全图与 3 倍放大价格列读数完全一致，并通过全部数学恒等式校验。",
+    pass2TaxInclDetailZh:
+      "小票印出的税额（{tax}）已包含在菜价与应付总额（{tot}）中；已将额外加税清零防止重复收费。",
+    pass2QtyDetailZh: "通过收据数学恒等式自动消除了多份菜品行总价误乘数量的歧义。",
+    pass2FooterTaxZh:
+      "菜品明细已匹配小计，3 倍放大价格列在底部实测读回遗漏税费（{tax}），补齐总额（{tot}）。",
+    visualNoteBlurred: "局部模糊/遮挡",
+    visualNoteStained: "存在污渍干扰",
   },
 };
 
@@ -289,4 +332,32 @@ export function t(lang, key, vars = {}) {
     text = text.replaceAll(`{${k}}`, String(v));
   });
   return text;
+}
+
+/**
+ * Format a localized reconciliation or bill-mismatch note from SplitResponse metadata.
+ * @param {"en"|"zh"} lang Active locale code.
+ * @param {Object} splitData SplitResponse object returned by /api/split.
+ * @returns {string|null} Localized note, or null when shares already match exactly.
+ */
+export function formatReconcileNote(lang, splitData) {
+  if (!splitData) {
+    return null;
+  }
+  const gap = Number(splitData.unbalanced_delta || 0);
+  if (Math.abs(gap) > 0.001) {
+    const sign = gap > 0 ? "+" : "";
+    return t(lang, "reconcileUnbalancedNote", { delta: `${sign}${gap.toFixed(2)}` });
+  }
+  const cents = Number(splitData.penny_adjustment_cents || 0);
+  const diners = splitData.penny_adjustment_diners || [];
+  if (cents !== 0 && diners.length > 0) {
+    const sign = cents > 0 ? "+" : "";
+    const sep = lang === "zh" ? "、" : ", ";
+    return t(lang, "reconcilePennyNote", {
+      cents: `${sign}${cents}`,
+      diners: diners.join(sep),
+    });
+  }
+  return splitData.penny_adjustment_note || null;
 }

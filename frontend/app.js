@@ -19,7 +19,7 @@ import {
   downloadSplitCardPng,
   downloadSplitCsv,
 } from "/static/export.js";
-import { getInitialLang, saveLang, t } from "/static/i18n.js";
+import { formatReconcileNote, getInitialLang, saveLang, t } from "/static/i18n.js";
 
 // Default table diners and localStorage keys for browser session persistence
 const DEFAULT_DINERS = ["Alice", "Bob", "Charlie"];
@@ -210,12 +210,18 @@ function renderSampleCards() {
     btn.className = "sample-btn" + (state.activeSampleId === sample.id ? " active" : "");
     btn.dataset.id = sample.id;
     const diffLabel = tr(`diff_${sample.difficulty}`);
+    const titleKey = `sample_${sample.id}_title`;
+    const descKey = `sample_${sample.id}_desc`;
+    const titleText =
+      state.lang === "zh" && tr(titleKey) !== titleKey ? tr(titleKey) : sample.title;
+    const descText =
+      state.lang === "zh" && tr(descKey) !== descKey ? tr(descKey) : sample.description;
     btn.innerHTML = `
       <span class="sample-tag tag-${escapeHtml(sample.difficulty)}">
         ${escapeHtml(tr("samplePrefix"))} 0${idx + 1} · ${escapeHtml(diffLabel)}
       </span>
-      <span class="sample-name">${escapeHtml(sample.title)}</span>
-      <span class="sample-desc">${escapeHtml(sample.description)}</span>
+      <span class="sample-name">${escapeHtml(titleText)}</span>
+      <span class="sample-desc">${escapeHtml(descText)}</span>
     `;
     btn.onclick = () => runSampleAnalysis(sample);
     grid.appendChild(btn);
@@ -448,6 +454,71 @@ function renderPreprocessBar(data) {
 }
 
 /**
+ * Translate known backend self-heal and visual-note templates into the active UI language.
+ * @param {string} raw Backend-authored English note or correction detail string.
+ * @returns {string} Localized text in Chinese mode, or original English text.
+ */
+function localizeBackendText(raw) {
+  if (state.lang !== "zh" || !raw) {
+    return raw || "";
+  }
+  const healedRowMatch = raw.match(
+    /Auto-corrected from Pass-1 ([\d.]+) -> Pass-2 zoomed crop ([\d.]+)/
+  );
+  if (healedRowMatch) {
+    return tr("pass2HealedRowZh", { oldVal: healedRowMatch[1], newVal: healedRowMatch[2] });
+  }
+  const uniqueRegex = new RegExp(
+    "Disputed readings between .*?: (.+?)\\. Exactly 1 combination satisfied " +
+      ".*?subtotal \\(([\\d.]+)\\).*?grand total \\(([\\d.]+)\\)"
+  );
+  const uniqueMatch = raw.match(uniqueRegex);
+  if (uniqueMatch) {
+    return tr("pass2UniqueZh", {
+      disputes: uniqueMatch[1],
+      sub: uniqueMatch[2],
+      tot: uniqueMatch[3],
+    });
+  }
+  const extRowMatch = raw.match(
+    /Auto-corrected extended line price: ([\d.]+) -> ([\d.]+)/
+  );
+  if (extRowMatch) {
+    return tr("pass2ExtRowZh", { oldVal: extRowMatch[1], newVal: extRowMatch[2] });
+  }
+  const taxInclMatch = raw.match(
+    /Printed tax \(([\d.]+)\) is already included inside item prices and grand total \(([\d.]+)\)/
+  );
+  if (taxInclMatch) {
+    return tr("pass2TaxInclDetailZh", { tax: taxInclMatch[1], tot: taxInclMatch[2] });
+  }
+  if (raw.includes("Resolved multi-quantity extended-price ambiguity")) {
+    return tr("pass2QtyDetailZh");
+  }
+  const footerTaxMatch = raw.match(
+    /observed footer tax \(([\d.]+)\) completing grand total \(([\d.]+)\)/
+  );
+  if (footerTaxMatch) {
+    return tr("pass2FooterTaxZh", { tax: footerTaxMatch[1], tot: footerTaxMatch[2] });
+  }
+  if (raw.includes("agreed on every price and satisfied all math invariants")) {
+    return tr("pass2ViewsConfirmedZh");
+  }
+  const lower = raw.trim().toLowerCase();
+  if (lower === "blurred" || lower === "obscured" || lower === "ink blot") {
+    return tr("visualNoteBlurred");
+  }
+  if (lower === "stained") {
+    return tr("visualNoteStained");
+  }
+  return raw
+    .replaceAll("(from 3x zoomed strip)", tr("pass2FromStripLabel"))
+    .replaceAll("(from 3x zoomed footer)", tr("pass2FromFooterLabel"))
+    .replaceAll("(extended price, not unit)", tr("pass2ExtPriceLabel"))
+    .replaceAll("(already included in Total)", tr("pass2TaxInclLabel"));
+}
+
+/**
  * Render the Pass-2 zoomed price-column crop preview and field diffs when triggered.
  * @param {Object} data AnalyzeReceiptResponse from the backend.
  */
@@ -481,7 +552,9 @@ function renderPass2Inspector(data) {
     </div>
   `;
 
-  const summaryParts = (data.auto_corrections || []).map((step) => step.detail);
+  const summaryParts = (data.auto_corrections || []).map((step) =>
+    localizeBackendText(step.detail)
+  );
   byId("pass2Summary").textContent = summaryParts.join(" ");
 
   const diffList = byId("pass2Diffs");
@@ -489,7 +562,7 @@ function renderPass2Inspector(data) {
   (data.auto_corrections || []).forEach((step) => {
     (step.changed_fields || []).forEach((change) => {
       const li = document.createElement("li");
-      li.textContent = change;
+      li.textContent = localizeBackendText(change);
       diffList.appendChild(li);
     });
   });
@@ -535,20 +608,27 @@ function renderAuditBanner() {
     ` - ${tr("shareMetaDisc")} (${Number(receipt.discount).toFixed(2)})` +
     ` = ${audit.computed_grand_total.toFixed(2)} vs ${reportedTotalText}`;
 
-  const wasHealed =
-    analysis &&
-    analysis.second_pass_triggered &&
-    audit.passed &&
-    analysis.auto_corrections.some((step) => step.changed_fields.length > 0);
+  const healedSteps = (analysis?.auto_corrections || []).filter(
+    (step) => (step.changed_fields || []).length > 0
+  );
+  const wasHealed = Boolean(analysis && audit.passed && healedSteps.length > 0);
 
   if (wasHealed) {
+    const titleKey = analysis.second_pass_triggered ? "bannerHealedTitle" : "bannerHealedDetTitle";
+    const detailLines = healedSteps.map((step) => {
+      const diffs = step.changed_fields.map((c) => localizeBackendText(c)).join("; ");
+      return `${localizeBackendText(step.detail)} (${diffs})`;
+    });
     const delta = analysis.raw_audit.subtotal_delta;
     const sign = delta >= 0 ? "+" : "";
-    const subText = tr("bannerHealedSub", { delta: `${sign}${delta.toFixed(2)}` });
+    const subText =
+      analysis.second_pass_triggered && Math.abs(delta) > 0.01 && healedSteps.length === 1
+        ? tr("bannerHealedSub", { delta: `${sign}${delta.toFixed(2)}` })
+        : detailLines.join(" ");
     banner.className = "banner healed";
     banner.innerHTML = `
       <div class="banner-head">
-        <span>${escapeHtml(tr("bannerHealedTitle"))}</span>
+        <span>${escapeHtml(tr(titleKey))}</span>
         <span>${escapeHtml(receipt.merchant)} (${escapeHtml(receipt.currency)})</span>
       </div>
       <div class="banner-sub">${escapeHtml(subText)}</div>
@@ -671,7 +751,7 @@ function buildItemRow(item, lowConfSet) {
   if (item.visual_note) {
     const noteDiv = document.createElement("div");
     noteDiv.className = "item-note";
-    noteDiv.textContent = item.visual_note;
+    noteDiv.textContent = localizeBackendText(item.visual_note);
     tdName.appendChild(noteDiv);
   }
 
@@ -874,8 +954,11 @@ async function refreshSplitCards() {
   state.lastSplitData = data;
   state.lastSplitText = formatLocalizedSplitText(data);
 
-  const pennySuffix = data.penny_adjustment_note
-    ? ` · ${escapeHtml(data.penny_adjustment_note)}`
+  const reconcileText = formatReconcileNote(state.lang, data);
+  const isUnbalanced = Math.abs(Number(data.unbalanced_delta || 0)) > 0.001;
+  const noteColor = isUnbalanced ? "color:var(--amber);font-weight:600;" : "";
+  const pennySuffix = reconcileText
+    ? ` · <span style="${noteColor}">${escapeHtml(reconcileText)}</span>`
     : ` · ${escapeHtml(tr("exactPennyMatch"))}`;
   byId("reconcileNote").innerHTML =
     `${escapeHtml(tr("reconciledSum"))} ` +

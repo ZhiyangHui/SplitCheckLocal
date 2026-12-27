@@ -1,7 +1,8 @@
-"""Generate three deterministic fictional receipt images and ground-truth JSON for Track 01.
+"""Generate four deterministic fictional receipt images and ground-truth JSON for Track 01.
 
 Creates a clean USD bistro bill, a multi-quantity HKD dim sum receipt with service
-charge and discount, and a realistically blurred and coffee-stained thermal receipt.
+charge and discount, a realistically blurred and coffee-stained thermal receipt,
+and an extreme ink-blot stress test with two adjacent prices genuinely obscured.
 """
 
 from __future__ import annotations
@@ -218,28 +219,29 @@ def degrade_receipt_realistic(img: Image.Image) -> Image.Image:
 
 
 def obscure_price_with_ink_blot(img: Image.Image) -> Image.Image:
-    """Place an opaque dark smudge over one line-item price to test safe human fallback.
+    """Cover two adjacent item prices with opaque ink so no unique arithmetic recovery exists.
 
     Args:
         img: Clean receipt RGB image.
 
     Returns:
-        Degraded RGB image where one item price is genuinely illegible, forcing human review.
+        Degraded RGB image where two line prices are illegible, forcing safe human review.
     """
     width, height = img.size
     out = img.convert("RGBA")
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     odraw = ImageDraw.Draw(overlay)
 
-    # Heavy opaque ink/grease blot completely covering the 2nd item's price digits
-    blot_x, blot_y = int(width * 0.86), int(height * 0.37)
+    # Heavy opaque ink blot covering both the 2nd and 3rd item prices (2 unknowns, 1 subtotal)
+    blot_x = int(width * 0.87)
+    blot_y = int(height * 0.38)
     odraw.ellipse(
-        [blot_x - 52, blot_y - 24, blot_x + 48, blot_y + 24],
-        fill=(24, 22, 20, 248),
+        [blot_x - 62, blot_y - 34, blot_x + 56, blot_y + 34],
+        fill=(22, 20, 18, 252),
     )
     odraw.ellipse(
-        [blot_x - 36, blot_y - 30, blot_x + 32, blot_y + 28],
-        fill=(18, 16, 15, 252),
+        [blot_x - 42, blot_y - 38, blot_x + 42, blot_y + 36],
+        fill=(16, 14, 13, 255),
     )
 
     merged = Image.alpha_composite(out, overlay).convert("RGB")
@@ -340,7 +342,7 @@ def main() -> None:
         ],
         lines=[
             ("1x Avocado Street Nachos", "14.00", False),
-            ("2x Crispy Duck Tacos @ 12.00", "24.00", False),
+            ("2x Crispy Duck Tacos", "24.00", False),
             ("1x Lime Agua Fresca", "6.00", False),
             ("---", "", False),
             ("Subtotal", "44.00", False),
@@ -505,7 +507,8 @@ def main() -> None:
             "difficulty": "extreme",
             "filename": "04_torn_missing_digit.png",
             "description": (
-                "Opaque ink blot obscures an item price; verifies safe refusal to hallucinate."
+                "Opaque ink blot obscures two adjacent prices (no unique math recovery); "
+                "verifies safe refusal to hallucinate."
             ),
             "expected": {
                 "merchant": "SUNSET CANTINA KITCHEN",
@@ -539,6 +542,152 @@ def main() -> None:
             },
         },
     ]
+
+    # Append CC-licensed real-world benchmark receipts when bundled in samples/
+    real_world_samples = [
+        {
+            "id": "sample_05",
+            "title": "Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.)",
+            "difficulty": "real_world",
+            "filename": "05_real_swiss_vat.jpg",
+            "description": (
+                "Real thermal receipt on wood desk (Wikimedia CC BY-SA 3.0): CHF primary "
+                "currency, VAT-inclusive 7.6% MwSt, and EUR reference line."
+            ),
+            "expected": {
+                "merchant": "Berghotel Grosse Scheidegg",
+                "currency": "CHF",
+                "items": [
+                    {
+                        "name": "Latte Macchiato",
+                        "quantity": 2,
+                        "unit_price": 4.50,
+                        "line_total": 9.00,
+                    },
+                    {"name": "Gloki", "quantity": 1, "unit_price": 5.00, "line_total": 5.00},
+                    {
+                        "name": "Schweinschnitzel",
+                        "quantity": 1,
+                        "unit_price": 22.00,
+                        "line_total": 22.00,
+                    },
+                    {
+                        "name": "Chasspatzli",
+                        "quantity": 1,
+                        "unit_price": 18.50,
+                        "line_total": 18.50,
+                    },
+                ],
+                "subtotal": 54.50,
+                "tax": 0.00,
+                "service_charge": 0.00,
+                "tip": 0.00,
+                "discount": 0.00,
+                "total": 54.50,
+            },
+        },
+        {
+            "id": "sample_06",
+            "title": "Real Photo: Crumpled Cafe Receipt + Discount (IDR)",
+            "difficulty": "real_world",
+            "filename": "06_real_crumpled_cord.jpg",
+            "description": (
+                "Real crumpled paper receipt (CORD-v2 CC-BY-4.0): thousands commas, "
+                "multi-qty extended price, and 10% discount."
+            ),
+            "expected": {
+                "merchant": "CORD Cafe",
+                "currency": "IDR",
+                "items": [
+                    {
+                        "name": "ICE BLACKCOFFE",
+                        "quantity": 2,
+                        "unit_price": 41000.0,
+                        "line_total": 82000.0,
+                    },
+                    {
+                        "name": "AVOCADO COFFEE",
+                        "quantity": 1,
+                        "unit_price": 61000.0,
+                        "line_total": 61000.0,
+                    },
+                    {
+                        "name": "CHIKEN KATSU FF",
+                        "quantity": 1,
+                        "unit_price": 51000.0,
+                        "line_total": 51000.0,
+                    },
+                ],
+                "subtotal": 194000.0,
+                "tax": 0.0,
+                "service_charge": 0.0,
+                "tip": 0.0,
+                "discount": 19400.0,
+                "total": 174600.0,
+            },
+        },
+        {
+            "id": "sample_07",
+            "title": "Real Photo: 6-Item Dining + Service + PB1 Tax (IDR)",
+            "difficulty": "real_world",
+            "filename": "07_real_pb1_tax_cord.jpg",
+            "description": (
+                "Real smartphone capture (CORD-v2 CC-BY-4.0, 1836x3264): 6 dishes, "
+                "service charge, and local PB1 tax recovered via Pass-2 zoomed strip."
+            ),
+            "expected": {
+                "merchant": "CORD Dining",
+                "currency": "IDR",
+                "items": [
+                    {
+                        "name": "RedVelvet Cheese Slc",
+                        "quantity": 1,
+                        "unit_price": 38000.0,
+                        "line_total": 38000.0,
+                    },
+                    {
+                        "name": "Chicken Baked Rice",
+                        "quantity": 1,
+                        "unit_price": 55000.0,
+                        "line_total": 55000.0,
+                    },
+                    {
+                        "name": "Fish n Chips",
+                        "quantity": 1,
+                        "unit_price": 65000.0,
+                        "line_total": 65000.0,
+                    },
+                    {
+                        "name": "Mushroom Soup",
+                        "quantity": 1,
+                        "unit_price": 35000.0,
+                        "line_total": 35000.0,
+                    },
+                    {
+                        "name": "Chamomile",
+                        "quantity": 1,
+                        "unit_price": 25000.0,
+                        "line_total": 25000.0,
+                    },
+                    {
+                        "name": "Iced Tea",
+                        "quantity": 1,
+                        "unit_price": 20000.0,
+                        "line_total": 20000.0,
+                    },
+                ],
+                "subtotal": 238000.0,
+                "tax": 25585.0,
+                "service_charge": 17850.0,
+                "tip": 0.0,
+                "discount": 0.0,
+                "total": 281435.0,
+            },
+        },
+    ]
+    for entry in real_world_samples:
+        if (SAMPLES_DIR / entry["filename"]).exists():
+            ground_truth.append(entry)
 
     (SAMPLES_DIR / "ground_truth.json").write_text(
         json.dumps(ground_truth, indent=2, ensure_ascii=False),

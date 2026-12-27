@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from backend.schemas import ParsedReceipt, ReceiptItem
-from backend.vision_client import _reconcile_multiview_prices, normalize_currency_code
+from backend.vision_client import (
+    _extract_json_block,
+    _parse_price_array,
+    _parse_single_item,
+    _reconcile_multiview_prices,
+    _reconcile_qty_double_count,
+    _reconcile_tax_inclusive,
+    normalize_currency_code,
+)
 
 
 def _make_blurry_pass1_receipt() -> ParsedReceipt:
@@ -85,7 +93,145 @@ def test_normalize_currency_code_handles_common_symbols() -> None:
     assert normalize_currency_code("HK$") == "HKD"
     assert normalize_currency_code("US$") == "USD"
     assert normalize_currency_code("RMB") == "CNY"
+    assert normalize_currency_code("Rp.") == "IDR"
+    assert normalize_currency_code("CHF") == "CHF"
     assert normalize_currency_code("\u00a5") == "CNY"
     assert normalize_currency_code("\u20ac") == "EUR"
     assert normalize_currency_code("\u00a3") == "GBP"
     assert normalize_currency_code("$") == "USD"
+
+
+def test_parse_price_array_handles_thousands_and_european_decimals() -> None:
+    """Pass-2A array parser must handle thousands commas and European decimal commas."""
+    idr_nums = _parse_price_array("[38,000, 55,000, 65,000, 238,000, 1,250,000]")
+    assert idr_nums == [38000.0, 55000.0, 65000.0, 238000.0, 1250000.0]
+
+    eu_nums = _parse_price_array("[9,00, 5,00, 22,00, 18,50, 54,50]")
+    assert eu_nums == [9.0, 5.0, 22.0, 18.5, 54.5]
+
+
+def test_qty_double_count_reconciler_resolves_extended_line_price() -> None:
+    """Multi-quantity lines doubled by Pass 1 must auto-correct when uniquely math-verified."""
+    raw = ParsedReceipt(
+        merchant="Bakery",
+        currency="IDR",
+        items=[
+            ReceiptItem(
+                id="item_1", name="Egg Tart", quantity=1, unit_price=13000, line_total=13000
+            ),
+            ReceiptItem(id="item_2", name="Pastry", quantity=2, unit_price=24000, line_total=48000),
+            ReceiptItem(id="item_3", name="Bread", quantity=1, unit_price=9000, line_total=9000),
+        ],
+        subtotal=46000,
+        total=46000,
+    )
+    fixed, step = _reconcile_qty_double_count(raw)
+
+    assert fixed is not None
+    assert step is not None
+    assert step.action == "resolved_extended_line_price"
+    assert fixed.items[1].line_total == 24000.0
+    assert fixed.items[1].unit_price == 12000.0
+
+
+def test_reconciler_confirms_when_both_views_agree_and_pass_math() -> None:
+    """Matching Pass-1 and Pass-2 views on a valid receipt must report confirmed, not mismatch."""
+    raw = ParsedReceipt(
+        merchant="Promo Shop",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="A", quantity=1, unit_price=17500, line_total=17500),
+            ReceiptItem(id="item_2", name="B", quantity=1, unit_price=46000, line_total=46000),
+            ReceiptItem(id="item_3", name="C", quantity=1, unit_price=27500, line_total=27500),
+        ],
+        subtotal=91000,
+        total=91000,
+    )
+    reconciled, step = _reconcile_multiview_prices(raw, [17500.0, 46000.0, 27500.0, 91000.0])
+
+    assert reconciled is None
+    assert step.action == "views_agreed_confirmed"
+
+
+def test_parse_single_item_strips_attached_quantity_prefix() -> None:
+    """Attached prefixes like '2xLatte Macchiato' must be cleaned to 'Latte Macchiato'."""
+    item = _parse_single_item(
+        1,
+        {"name": "2xLatte Macchiato", "quantity": 2, "unit_price": 4.5, "line_total": 9.0},
+    )
+    assert item.name == "Latte Macchiato"
+
+
+def test_extract_json_block_tolerates_unquoted_thousands_commas() -> None:
+    """Pass-1 JSON extractor must sanitize unquoted thousands commas like ': 194,000'."""
+    raw = '{"merchant": "Cafe", "subtotal": 194,000, "total": 1,174,600}'
+    parsed = _extract_json_block(raw)
+    assert parsed["subtotal"] == 194000
+    assert parsed["total"] == 1174600
+
+
+def test_reconciler_applies_partial_subtotal_fix_when_tax_missing() -> None:
+    """Unique Pass-2 subtotal fix should apply while leaving missing-tax review active."""
+    raw = ParsedReceipt(
+        merchant="Bistro",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Cake", quantity=1, unit_price=30000, line_total=30000),
+            ReceiptItem(id="item_2", name="Rice", quantity=1, unit_price=55000, line_total=55000),
+        ],
+        subtotal=93000,
+        tax=0.0,
+        total=102300,
+    )
+    solved, step = _reconcile_multiview_prices(raw, [38000.0, 55000.0, 93000.0, 102300.0])
+
+    assert solved is not None
+    assert step.action == "partial_subtotal_verified_correction"
+    assert solved.items[0].line_total == 38000.0
+
+
+def test_reconcile_tax_inclusive_prevents_vat_double_charge() -> None:
+    """Receipts where printed VAT/MwSt is already inside Total must set additive tax to 0."""
+    raw = ParsedReceipt(
+        merchant="Berghotel Grosse Scheidegg",
+        currency="CHF",
+        items=[
+            ReceiptItem(id="item_1", name="Latte", quantity=2, unit_price=4.5, line_total=9.0),
+            ReceiptItem(
+                id="item_2", name="Schnitzel", quantity=1, unit_price=22.0, line_total=22.0
+            ),
+        ],
+        subtotal=31.0,
+        tax=2.19,
+        total=31.0,
+    )
+    fixed, step = _reconcile_tax_inclusive(raw)
+
+    assert fixed is not None
+    assert step is not None
+    assert step.action == "detected_tax_inclusive_receipt"
+    assert fixed.tax == 0.0
+    assert fixed.total == 31.0
+
+
+def test_reconciler_recovers_missing_footer_tax_observed_in_pass2() -> None:
+    """Pass-2A footer price matching missing tax gap must recover omitted local tax (e.g. PB1)."""
+    raw = ParsedReceipt(
+        merchant="Jakarta Bistro",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Cake", quantity=1, unit_price=38000, line_total=38000),
+            ReceiptItem(id="item_2", name="Rice", quantity=1, unit_price=55000, line_total=55000),
+        ],
+        subtotal=93000,
+        service_charge=6975,
+        tax=0.0,
+        total=109972.5,
+    )
+    # Pass 2 observed exact item prices plus subtotal, service, and omitted tax 9997.5
+    pass2 = [38000.0, 55000.0, 93000.0, 6975.0, 9997.5, 109972.5]
+    solved, step = _reconcile_multiview_prices(raw, pass2)
+
+    assert solved is not None
+    assert step.action == "recovered_missing_footer_tax"
+    assert solved.tax == 9997.5

@@ -6,11 +6,27 @@ share of items, tax, service charge, tip, and discount, and distributes rounding
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from backend.config import CENTS_PER_UNIT, ONE_CENT_STEP
 from backend.math_audit import round_currency
 from backend.schemas import AssignedItemShare, DinerShare, SplitRequest, SplitResponse
 
 SUMMARY_DIVIDER_WIDTH = 42
+# Maximum cents per diner treated as normal rounding drift (larger gaps indicate an unbalanced bill)
+MAX_ROUNDING_CENTS_PER_DINER = 2
+MIN_ROUNDING_CAP_CENTS = 3
+
+
+@dataclass(frozen=True)
+class _ReconciliationResult:
+    """Structured result of cent-level split reconciliation."""
+
+    final_sum: float
+    note: str | None
+    adjusted_cents: int
+    adjusted_diners: list[str]
+    unbalanced_delta: float
 
 
 def _allocate_item_subtotals(
@@ -54,35 +70,48 @@ def _allocate_item_subtotals(
 def _reconcile_rounding_cents(
     shares: list[DinerShare],
     target_total: float,
-) -> tuple[float, str | None]:
-    """Adjust individual diner totals by +/- 0.01 so shares sum exactly to target_total.
+) -> _ReconciliationResult:
+    """Adjust diner totals for small rounding drift without masking large bill mismatches.
 
     Args:
         shares: Mutable list of DinerShare objects computed before cent reconciliation.
-        target_total: Grand total the reconciled shares must match exactly.
+        target_total: Grand total reported on the receipt.
 
     Returns:
-        Tuple of (final reconciled sum, optional explanation note if cents were adjusted).
+        Structured _ReconciliationResult with reconciled sum, deduplicated diner names,
+        and non-zero unbalanced_delta when the receipt total itself is inconsistent.
     """
     reconciled_sum = round_currency(sum(share.total_owed for share in shares))
     diff_cents = round(round_currency(target_total - reconciled_sum) * CENTS_PER_UNIT)
     if diff_cents == 0 or not shares:
-        return reconciled_sum, None
+        return _ReconciliationResult(reconciled_sum, None, 0, [], 0.0)
+
+    # Large gaps indicate an unbalanced receipt total rather than normal cent rounding
+    max_rounding_cents = max(len(shares) * MAX_ROUNDING_CENTS_PER_DINER, MIN_ROUNDING_CAP_CENTS)
+    if abs(diff_cents) > max_rounding_cents:
+        gap = round_currency(reconciled_sum - target_total)
+        note = (
+            f"Receipt total differs from sum of items + extras by {gap:+.2f}; "
+            "review totals before settling."
+        )
+        return _ReconciliationResult(reconciled_sum, note, 0, [], gap)
 
     # Apply 1-cent adjustments to the largest shares first to minimize relative distortion
     order = sorted(range(len(shares)), key=lambda i: shares[i].total_owed, reverse=True)
     step = ONE_CENT_STEP if diff_cents > 0 else -ONE_CENT_STEP
-    adjusted_names: list[str] = []
+    adjusted_diners: list[str] = []
 
     for idx in range(abs(diff_cents)):
         target_idx = order[idx % len(order)]
         shares[target_idx].total_owed = round_currency(shares[target_idx].total_owed + step)
-        adjusted_names.append(shares[target_idx].diner)
+        diner_name = shares[target_idx].diner
+        if diner_name not in adjusted_diners:
+            adjusted_diners.append(diner_name)
 
     final_sum = round_currency(sum(share.total_owed for share in shares))
-    names_joined = ", ".join(adjusted_names)
+    names_joined = ", ".join(adjusted_diners)
     note = f"Adjusted {diff_cents:+d} cent(s) for exact reconciliation on: {names_joined}."
-    return final_sum, note
+    return _ReconciliationResult(final_sum, note, diff_cents, adjusted_diners, 0.0)
 
 
 def _format_split_summary(
@@ -172,20 +201,23 @@ def compute_split(req: SplitRequest) -> SplitResponse:
     target_total = (
         round_currency(req.receipt.total) if req.receipt.total is not None else fallback_total
     )
-    reconciled_sum, penny_note = _reconcile_rounding_cents(raw_shares, target_total)
+    reconciliation = _reconcile_rounding_cents(raw_shares, target_total)
     currency = req.receipt.currency or "USD"
 
     return SplitResponse(
         currency=currency,
         grand_total=target_total,
-        reconciled_sum=reconciled_sum,
-        penny_adjustment_note=penny_note,
+        reconciled_sum=reconciliation.final_sum,
+        penny_adjustment_note=reconciliation.note,
+        penny_adjustment_cents=reconciliation.adjusted_cents,
+        penny_adjustment_diners=reconciliation.adjusted_diners,
+        unbalanced_delta=reconciliation.unbalanced_delta,
         shares=raw_shares,
         summary_text=_format_split_summary(
             req.receipt.merchant,
             currency,
             target_total,
             raw_shares,
-            penny_note,
+            reconciliation.note,
         ),
     )

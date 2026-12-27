@@ -76,3 +76,33 @@ def test_empty_diners_raises_value_error() -> None:
     req = SplitRequest(receipt=_make_sample_receipt(), diners=["   "])
     with pytest.raises(ValueError, match="diner"):
         compute_split(req)
+
+
+def test_large_unbalanced_receipt_does_not_repeat_diner_names() -> None:
+    """Large bill mismatches must flag unbalanced_delta instead of repeating 499 cent steps."""
+    receipt = _make_sample_receipt()
+    receipt.items.append(
+        ReceiptItem(id="item_4", name="Extra Dish", quantity=1, unit_price=5.00, line_total=5.00)
+    )
+    req = SplitRequest(receipt=receipt, diners=["Alice", "Bob", "Charlie"])
+    res = compute_split(req)
+
+    assert res.unbalanced_delta > 4.95
+    assert res.penny_adjustment_cents == 0
+    assert res.penny_adjustment_diners == []
+    assert res.penny_adjustment_note is not None
+    assert "differs" in res.penny_adjustment_note
+    assert res.penny_adjustment_note.count("Alice") == 0
+
+
+def test_small_rounding_adjustment_deduplicates_diner_names() -> None:
+    """Normal cent rounding reconciles cleanly and never duplicates diner names."""
+    receipt = _make_sample_receipt()
+    receipt.total = 66.09
+    req = SplitRequest(receipt=receipt, diners=["Alice", "Bob"])
+    res = compute_split(req)
+
+    assert res.unbalanced_delta == 0.0
+    assert res.reconciled_sum == 66.09
+    assert res.penny_adjustment_cents == 3
+    assert len(res.penny_adjustment_diners) == 2

@@ -183,6 +183,9 @@ class SplitResponse(BaseModel):
     grand_total: float
     reconciled_sum: float
     penny_adjustment_note: Optional[str] = None
+    penny_adjustment_cents: int = 0
+    penny_adjustment_diners: list[str] = Field(default_factory=list)
+    unbalanced_delta: float = 0.0
     shares: list[DinerShare]
     summary_text: str
 

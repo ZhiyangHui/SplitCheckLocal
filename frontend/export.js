@@ -4,7 +4,7 @@
  * RFC-4180 CSV tables without any network calls or third-party libraries.
  */
 
-import { t } from "/static/i18n.js";
+import { formatReconcileNote, t } from "/static/i18n.js";
 
 const CARD_WIDTH_PX = 820;
 const CARD_PADDING_PX = 36;
@@ -60,7 +60,8 @@ function csvCell(value) {
  */
 export function downloadSplitCardPng(receipt, splitData, auditPassed, lang = "en") {
   const shares = splitData.shares || [];
-  const baseHeight = 200 + shares.length * 76 + (splitData.penny_adjustment_note ? 32 : 0);
+  const footerNote = formatReconcileNote(lang, splitData);
+  const baseHeight = 200 + shares.length * 76 + (footerNote ? 34 : 0);
 
   const canvas = document.createElement("canvas");
   canvas.width = CARD_WIDTH_PX * CARD_SCALE;
@@ -92,13 +93,19 @@ export function downloadSplitCardPng(receipt, splitData, auditPassed, lang = "en
   ctx.fillText(t(lang, "cardSubtitle"), CARD_PADDING_PX, 86);
 
   const badgeText = auditPassed ? t(lang, "cardVerified") : t(lang, "cardReview");
+  ctx.font = `700 12px ${sansFont}`;
+  const pillW = Math.max(124, Math.ceil(ctx.measureText(badgeText).width) + 34);
+  const pillX = CARD_WIDTH_PX - CARD_PADDING_PX - pillW;
   ctx.fillStyle = auditPassed ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.18)";
   ctx.beginPath();
-  ctx.roundRect(CARD_WIDTH_PX - 196, 40, 158, 30, 15);
+  ctx.roundRect(pillX, 40, pillW, 30, 15);
   ctx.fill();
   ctx.fillStyle = auditPassed ? "#86efac" : "#fca5a5";
-  ctx.font = `700 12px ${sansFont}`;
-  ctx.fillText(badgeText, CARD_WIDTH_PX - 170, 59);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(badgeText, pillX + pillW / 2, 55);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
 
   // Grand total bar
   ctx.fillStyle = "#18202c";
@@ -152,10 +159,15 @@ export function downloadSplitCardPng(receipt, splitData, auditPassed, lang = "en
     cursorY += 74;
   });
 
-  if (splitData.penny_adjustment_note) {
-    ctx.fillStyle = "#8fa1b8";
-    ctx.font = "400 11.5px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillText(splitData.penny_adjustment_note, CARD_PADDING_PX, cursorY + 12);
+  if (footerNote) {
+    ctx.fillStyle = Number(splitData.unbalanced_delta || 0) !== 0 ? "#fbbf24" : "#8fa1b8";
+    ctx.font = `400 11.5px ${sansFont}`;
+    const maxNoteWidth = CARD_WIDTH_PX - CARD_PADDING_PX * 2;
+    let clipped = footerNote;
+    while (clipped.length > 8 && ctx.measureText(clipped).width > maxNoteWidth) {
+      clipped = `${clipped.slice(0, -4)}...`;
+    }
+    ctx.fillText(clipped, CARD_PADDING_PX, cursorY + 14);
   }
 
   canvas.toBlob((blob) => {
