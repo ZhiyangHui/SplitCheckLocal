@@ -195,7 +195,7 @@
           "pass_name": "Pass 1 - Full Receipt Extraction",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"HARBOR STREET BISTRO\",\n  \"currency\": \"USD\",\n  \"date\": \"2026-12-20\",\n  \"items\": [\n    {\n      \"name\": \"Truffle Mushroom Pasta\",\n      \"quantity\": 1,\n      \"unit_price\": \"24.50\",\n      \"line_total\": \"24.50\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Grilled Atlantic Salmon\",\n      \"quantity\": 1,\n      \"unit_price\": \"31.00\",\n      \"line_total\": \"31.00\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Craft Citrus Soda\",\n      \"quantity\": 2,\n      \"unit_price\": \"5.50\",\n      \"line_total\": \"11.00\",\n      \"confidence\": \"medium\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Tiramisu Share Plate\",\n      \"quantity\": 1,\n      \"unit_price\": \"15.50\",\n      \"line_total\": \"15.50\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    }\n  ],\n  \"subtotal\": \"82.00\",\n  \"tax\": \"7.38\",\n  \"service_charge\": 0.00,\n  \"tip\": \"14.00\",\n  \"discount\": 0.00,\n  \"total\": \"103.38\",\n  \"image_quality\": \"clear\",\n  \"uncertainty_notes\": []\n}",
-          "latency_ms": 2151.3,
+          "latency_ms": 2470.5,
           "image_variant": "original_full_receipt"
         }
       ],
@@ -212,7 +212,7 @@
         "border_trimmed": false,
         "resized": false
       },
-      "total_latency_ms": 2185.9
+      "total_latency_ms": 2511.9
     }
   },
   {
@@ -411,7 +411,7 @@
           "pass_name": "Pass 1 - Full Receipt Extraction",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"VICTORIA HARBOUR DIM SUM\",\n  \"currency\": \"HKD\",\n  \"date\": \"2026-12-22\",\n  \"items\": [\n    {\n      \"name\": \"Shrimp Har Gow\",\n      \"quantity\": 2,\n      \"unit_price\": \"42.00\",\n      \"line_total\": \"84.00\",\n      \"confidence\": \"high\"\n    },\n    {\n      \"name\": \"Pork Siu Mai\",\n      \"quantity\": 3,\n      \"unit_price\": \"36.00\",\n      \"line_total\": \"108.00\",\n      \"confidence\": \"high\"\n    },\n    {\n      \"name\": \"Crispy Roast Pork\",\n      \"quantity\": 1,\n      \"unit_price\": \"78.00\",\n      \"line_total\": \"78.00\",\n      \"confidence\": \"high\"\n    },\n    {\n      \"name\": \"Pu-erh Tea Charge\",\n      \"quantity\": 2,\n      \"unit_price\": \"17.00\",\n      \"line_total\": \"34.00\",\n      \"confidence\": \"high\"\n    }\n  ],\n  \"subtotal\": \"304.00\",\n  \"tax\": 0.00,\n  \"service_charge\": \"30.40\",\n  \"tip\": 0.00,\n  \"discount\": \"20.00\",\n  \"total\": \"314.40\",\n  \"image_quality\": \"clear\",\n  \"uncertainty_notes\": []\n}",
-          "latency_ms": 2077.8,
+          "latency_ms": 2345.5,
           "image_variant": "original_full_receipt"
         }
       ],
@@ -428,7 +428,7 @@
         "border_trimmed": false,
         "resized": false
       },
-      "total_latency_ms": 2095.0
+      "total_latency_ms": 2364.3
     }
   },
   {
@@ -727,14 +727,14 @@
           "pass_name": "Pass 1 - Full Receipt Extraction",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"NIGHT OWL RAMEN HOUSE\",\n  \"currency\": \"USD\",\n  \"date\": \"2026-12-24\",\n  \"items\": [\n    {\n      \"name\": \"Spicy Tonkotsu Ramen\",\n      \"quantity\": 1,\n      \"unit_price\": \"18.00\",\n      \"line_total\": \"18.00\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Black Garlic Shoyu Ramen\",\n      \"quantity\": 1,\n      \"unit_price\": \"17.50\",\n      \"line_total\": \"17.50\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Pan-Fried Gyoza\",\n      \"quantity\": 2,\n      \"unit_price\": \"8.60\",\n      \"line_total\": \"17.20\",\n      \"confidence\": \"medium\",\n      \"visual_note\": \"blurry\"\n    },\n    {\n      \"name\": \"Matcha Highball\",\n      \"quantity\": 2,\n      \"unit_price\": \"9.50\",\n      \"line_total\": \"19.00\",\n      \"confidence\": \"medium\",\n      \"visual_note\": \"blurry\"\n    },\n    {\n      \"name\": \"Soft-Boiled Egg Extra\",\n      \"quantity\": 1,\n      \"unit_price\": \"3.50\",\n      \"line_total\": \"3.50\",\n      \"confidence\": \"low\",\n      \"visual_note\": \"blurry\"\n    }\n  ],\n  \"subtotal\": \"76.00\",\n  \"tax\": \"6.46\",\n  \"service_charge\": 0.00,\n  \"tip\": \"12.00\",\n  \"discount\": 0.00,\n  \"total\": \"94.46\",\n  \"image_quality\": \"blurry_or_damaged\",\n  \"uncertainty_notes\": [\"blurry\"]\n}",
-          "latency_ms": 2516.8,
+          "latency_ms": 2998.7,
           "image_variant": "original_full_receipt"
         },
         {
           "pass_name": "Pass 2A - 3x Zoomed & Sharpened Price-Column Re-Read",
           "prompt_used": "Read EVERY price number from top to bottom in this zoomed, contrast-enhanced receipt price column.\nInspect each digit carefully under blur (especially 0 vs 8, 3 vs 8, 5 vs 6, 1 vs 7, 2 vs 3).\nRemove thousands commas inside numbers (write 38000 instead of 38,000) and use '.' only for decimals.\nReturn ONLY a JSON array of plain numbers in exact top-to-bottom order (no commentary or markdown), e.g. [18.80, 17.50, 17.20, 76.00, 6.46, 12.00, 94.46].",
           "raw_model_text": "[18.80, 17.50, 17.20, 19.00, 3.50, 76.00, 6.46, 12.00, 94.46]",
-          "latency_ms": 346.6,
+          "latency_ms": 639.4,
           "image_variant": "cropped_3x_enhanced_price_column"
         }
       ],
@@ -751,7 +751,7 @@
         "border_trimmed": false,
         "resized": false
       },
-      "total_latency_ms": 2983.8
+      "total_latency_ms": 3762.2
     }
   },
   {
@@ -1045,21 +1045,21 @@
           "pass_name": "Pass 1 - Full Receipt Extraction",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"SUNSET CANTINA KITCHEN\",\n  \"currency\": \"USD\",\n  \"date\": \"2026-12-26\",\n  \"items\": [\n    {\n      \"name\": \"Avocado Street Nachos\",\n      \"quantity\": 1,\n      \"unit_price\": \"14.00\",\n      \"line_total\": \"14.00\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Crispy Duck Tacos\",\n      \"quantity\": 2,\n      \"unit_price\": \"unknown\",\n      \"line_total\": \"black oval\",\n      \"confidence\": \"low\",\n      \"visual_note\": \"blurry\"\n    },\n    {\n      \"name\": \"Lime Agua Fresca\",\n      \"quantity\": 1,\n      \"unit_price\": \"unknown\",\n      \"line_total\": \"unknown\",\n      \"confidence\": \"low\",\n      \"visual_note\": \"blurry\"\n    }\n  ],\n  \"subtotal\": \"44.00\",\n  \"tax\": \"3.52\",\n  \"service_charge\": 0.00,\n  \"tip\": \"7.00\",\n  \"discount\": 0.00,\n  \"total\": \"54.52\",\n  \"image_quality\": \"blurry_or_damaged\",\n  \"uncertainty_notes\": [\"obscured price must trigger human review\"]\n}",
-          "latency_ms": 1764.4,
+          "latency_ms": 2200.7,
           "image_variant": "original_full_receipt"
         },
         {
           "pass_name": "Pass 2A - 3x Zoomed & Sharpened Price-Column Re-Read",
           "prompt_used": "Read EVERY price number from top to bottom in this zoomed, contrast-enhanced receipt price column.\nInspect each digit carefully under blur (especially 0 vs 8, 3 vs 8, 5 vs 6, 1 vs 7, 2 vs 3).\nRemove thousands commas inside numbers (write 38000 instead of 38,000) and use '.' only for decimals.\nReturn ONLY a JSON array of plain numbers in exact top-to-bottom order (no commentary or markdown), e.g. [18.80, 17.50, 17.20, 76.00, 6.46, 12.00, 94.46].",
           "raw_model_text": "[14.00, 44.00, 3.52, 7.00, 54.52]",
-          "latency_ms": 199.0,
+          "latency_ms": 482.2,
           "image_variant": "cropped_3x_enhanced_price_column"
         },
         {
           "pass_name": "Pass 2B - Shadow-Normalized Full-Receipt Fallback",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"SUNSET CANTINA KITCHEN\",\n  \"currency\": \"USD\",\n  \"date\": \"2026-12-26\",\n  \"items\": [\n    {\n      \"name\": \"Avocado Street Nachos\",\n      \"quantity\": 1,\n      \"unit_price\": \"14.00\",\n      \"line_total\": \"14.00\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Crispy Duck Tacos\",\n      \"quantity\": 2,\n      \"unit_price\": \"12.50\",\n      \"line_total\": \"25.00\",\n      \"confidence\": \"medium\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Lime Agua Fresca\",\n      \"quantity\": 1,\n      \"unit_price\": \"12.00\",\n      \"line_total\": \"12.00\",\n      \"confidence\": \"medium\",\n      \"visual_note\": null\n    }\n  ],\n  \"subtotal\": \"44.00\",\n  \"tax\": \"3.52\",\n  \"service_charge\": 0.00,\n  \"tip\": \"7.00\",\n  \"discount\": 0.00,\n  \"total\": \"54.52\",\n  \"image_quality\": \"blurry_or_damaged\",\n  \"uncertainty_notes\": [\"obscured price\"]\n}",
-          "latency_ms": 1794.4,
+          "latency_ms": 2529.8,
           "image_variant": "shadow_normalized_full_receipt"
         }
       ],
@@ -1076,7 +1076,7 @@
         "border_trimmed": false,
         "resized": false
       },
-      "total_latency_ms": 3828.4
+      "total_latency_ms": 5288.8
     }
   },
   {
@@ -1296,7 +1296,7 @@
           "pass_name": "Pass 1 - Full Receipt Extraction",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"Berghotel Grosse Scheidegg\",\n  \"currency\": \"CHF\",\n  \"date\": \"2007-07-30\",\n  \"items\": [\n    {\n      \"name\": \"2xLatte Macchiato\",\n      \"quantity\": 2,\n      \"unit_price\": \"4.50\",\n      \"line_total\": \"9.00\",\n      \"confidence\": \"high\"\n    },\n    {\n      \"name\": \"1xGloki\",\n      \"quantity\": 1,\n      \"unit_price\": \"5.00\",\n      \"line_total\": \"5.00\",\n      \"confidence\": \"high\"\n    },\n    {\n      \"name\": \"1xSchweinschnitzel\",\n      \"quantity\": 1,\n      \"unit_price\": \"22.00\",\n      \"line_total\": \"22.00\",\n      \"confidence\": \"high\"\n    },\n    {\n      \"name\": \"1xChasspätzli\",\n      \"quantity\": 1,\n      \"unit_price\": \"18.50\",\n      \"line_total\": \"18.50\",\n      \"confidence\": \"high\"\n    }\n  ],\n  \"subtotal\": 54.50,\n  \"tax\": 3.85,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 54.50,\n  \"image_quality\": \"clear\",\n  \"uncertainty_notes\": []\n}",
-          "latency_ms": 2082.7,
+          "latency_ms": 3634.1,
           "image_variant": "original_full_receipt"
         }
       ],
@@ -1313,7 +1313,7 @@
         "border_trimmed": true,
         "resized": true
       },
-      "total_latency_ms": 2303.5
+      "total_latency_ms": 3939.8
     }
   },
   {
@@ -1547,14 +1547,14 @@
           "pass_name": "Pass 1 - Full Receipt Extraction",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"unknown\",\n  \"currency\": \"USD\",\n  \"date\": null,\n  \"items\": [\n    {\n      \"name\": \"BLACKCOFFEE\",\n      \"quantity\": 2,\n      \"unit_price\": \"82,000\",\n      \"line_total\": \"164,000\",\n      \"confidence\": \"medium\",\n      \"visual_note\": \"blurry\"\n    },\n    {\n      \"name\": \"AVOCADO COFFEE\",\n      \"quantity\": 1,\n      \"unit_price\": \"61,000\",\n      \"line_total\": \"61,000\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"MINKEN KATSU FF\",\n      \"quantity\": 1,\n      \"unit_price\": \"51,000\",\n      \"line_total\": \"51,000\",\n      \"confidence\": \"medium\",\n      \"visual_note\": \"blurry\"\n    }\n  ],\n  \"subtotal\": 194,000,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": \"19,400\",\n  \"total\": \"174,600\",\n  \"image_quality\": \"blurry_or_damaged\",\n  \"uncertainty_notes\": [\"faded text\", \"blurry\"]\n}",
-          "latency_ms": 1832.7,
+          "latency_ms": 2456.1,
           "image_variant": "original_full_receipt"
         },
         {
           "pass_name": "Pass 2A - 3x Zoomed & Sharpened Price-Column Re-Read",
           "prompt_used": "Read EVERY price number from top to bottom in this zoomed, contrast-enhanced receipt price column.\nInspect each digit carefully under blur (especially 0 vs 8, 3 vs 8, 5 vs 6, 1 vs 7, 2 vs 3).\nRemove thousands commas inside numbers (write 38000 instead of 38,000) and use '.' only for decimals.\nReturn ONLY a JSON array of plain numbers in exact top-to-bottom order (no commentary or markdown), e.g. [18.80, 17.50, 17.20, 76.00, 6.46, 12.00, 94.46].",
           "raw_model_text": "[82,000, 61,000, 51,000, 174,000, 19,400, 174,600]",
-          "latency_ms": 320.5,
+          "latency_ms": 935.2,
           "image_variant": "cropped_3x_enhanced_price_column"
         }
       ],
@@ -1571,7 +1571,7 @@
         "border_trimmed": true,
         "resized": false
       },
-      "total_latency_ms": 2307.7
+      "total_latency_ms": 3606.6
     }
   },
   {
@@ -1860,14 +1860,14 @@
           "pass_name": "Pass 1 - Full Receipt Extraction",
           "prompt_used": "Read this receipt carefully and return ONLY a single valid JSON object (no markdown fences, no commentary).\n\nRequired JSON schema:\n{\n  \"merchant\": \"string\",\n  \"currency\": \"USD or HKD or EUR or CNY etc.\",\n  \"date\": \"YYYY-MM-DD or null\",\n  \"items\": [\n    {\n      \"name\": \"item name without quantity prefix\",\n      \"quantity\": 1,\n      \"unit_price\": 12.50,\n      \"line_total\": 12.50,\n      \"confidence\": \"high | medium | low\",\n      \"visual_note\": \"null or brief note if blurry/stained/hard to read\"\n    }\n  ],\n  \"subtotal\": 0.00,\n  \"tax\": 0.00,\n  \"service_charge\": 0.00,\n  \"tip\": 0.00,\n  \"discount\": 0.00,\n  \"total\": 0.00,\n  \"image_quality\": \"clear | moderate | blurry_or_damaged\",\n  \"uncertainty_notes\": [\"list any faded, smudged, or blurry regions\"]\n}\n\nStrict rules:\n- Extract every food/drink line item only (never put subtotal/tax/service/tip/discount/total inside \"items\").\n- Currency: use the primary 3-letter ISO code printed next to items/Total (HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); ignore secondary exchange lines.\n- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or 'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n- \"discount\" must be positive (e.g., 20.00 if printed as -20.00).\n- Multi-qty lines: if explicit \"@ unit_price\" is printed, compute line_total=qty*unit_price. If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total (do NOT multiply by qty again).\n- Mark blurry/stained prices confidence=\"low\" with visual_note. Never invent hidden items.",
           "raw_model_text": "{\n  \"merchant\": \"unknown\",\n  \"currency\": \"USD\",\n  \"date\": null,\n  \"items\": [\n    {\n      \"name\": \"RedVelvet Cheese Slc\",\n      \"quantity\": 1,\n      \"unit_price\": \"38000\",\n      \"line_total\": \"38000\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Chicken Baked Rice\",\n      \"quantity\": 1,\n      \"unit_price\": \"55000\",\n      \"line_total\": \"55000\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Fish n Chips\",\n      \"quantity\": 1,\n      \"unit_price\": \"65000\",\n      \"line_total\": \"65000\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Mushroom Soup\",\n      \"quantity\": 1,\n      \"unit_price\": \"35000\",\n      \"line_total\": \"35000\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Chamomile\",\n      \"quantity\": 1,\n      \"unit_price\": \"25000\",\n      \"line_total\": \"25000\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    },\n    {\n      \"name\": \"Iced Tea\",\n      \"quantity\": 1,\n      \"unit_price\": \"20000\",\n      \"line_total\": \"20000\",\n      \"confidence\": \"high\",\n      \"visual_note\": null\n    }\n  ],\n  \"subtotal\": \"238000\",\n  \"tax\": \"0.00\",\n  \"service_charge\": \"17850\",\n  \"tip\": \"0.00\",\n  \"discount\": \"0.00\",\n  \"total\": \"281435\",\n  \"image_quality\": \"blurry_or_damaged\",\n  \"uncertainty_notes\": [\"faded text\"]\n}",
-          "latency_ms": 2794.2,
+          "latency_ms": 3968.8,
           "image_variant": "original_full_receipt"
         },
         {
           "pass_name": "Pass 2A - 3x Zoomed & Sharpened Price-Column Re-Read",
           "prompt_used": "Read EVERY price number from top to bottom in this zoomed, contrast-enhanced receipt price column.\nInspect each digit carefully under blur (especially 0 vs 8, 3 vs 8, 5 vs 6, 1 vs 7, 2 vs 3).\nRemove thousands commas inside numbers (write 38000 instead of 38,000) and use '.' only for decimals.\nReturn ONLY a JSON array of plain numbers in exact top-to-bottom order (no commentary or markdown), e.g. [18.80, 17.50, 17.20, 76.00, 6.46, 12.00, 94.46].",
           "raw_model_text": "[38000.0, 55000.0, 65000.0, 35000.0, 25000.0, 20000.0, 238000.0, 17850.0, 25585.0, 435.0, 100000.0, 200000.0, 18565.0]",
-          "latency_ms": 687.2,
+          "latency_ms": 2765.4,
           "image_variant": "cropped_3x_enhanced_price_column"
         }
       ],
@@ -1884,7 +1884,7 @@
         "border_trimmed": false,
         "resized": true
       },
-      "total_latency_ms": 3797.6
+      "total_latency_ms": 7181.6
     }
   }
 ]

@@ -1,19 +1,29 @@
 /**
  * Centralized HTTP API client for SplitCheckLocal.
- * Routes every frontend request through relative /api/... endpoints and surfaces
- * FastAPI HTTP error details instead of failing silently on response.json().
+ * Routes every frontend request through relative /api/... endpoints, supports
+ * AbortSignal cancellation for rapid receipt switching, and extracts clean FastAPI
+ * error messages instead of exposing raw JSON bodies.
  */
 
 /**
- * Parse a JSON response or throw an Error containing the backend status and body.
+ * Parse a JSON response or throw an Error containing the backend status and message.
  * @param {Response} response Fetch API response object.
  * @param {string} label Human-readable endpoint label for error context.
  * @returns {Promise<any>} Decoded JSON response payload.
  */
 async function parseJsonOrThrow(response, label) {
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`${label} failed with HTTP ${response.status}: ${detail}`);
+    const raw = await response.text();
+    let message = raw;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.detail === "string") {
+        message = parsed.detail;
+      }
+    } catch {
+      // Fall back to plain response text when body is not JSON
+    }
+    throw new Error(`${label} (HTTP ${response.status}): ${message}`);
   }
   return response.json();
 }
@@ -39,11 +49,13 @@ export async function fetchSamples() {
 /**
  * Analyze one bundled sample receipt using the local VisionPsy2-850M pipeline.
  * @param {string} sampleId Sample identifier from /api/samples.
+ * @param {AbortSignal} [signal] Optional AbortSignal to cancel superseded requests.
  * @returns {Promise<Object>} Payload matching FastAPI AnalyzeReceiptResponse.
  */
-export async function analyzeSample(sampleId) {
+export async function analyzeSample(sampleId, signal) {
   const response = await fetch(`/api/analyze-sample/${encodeURIComponent(sampleId)}`, {
     method: "POST",
+    signal,
   });
   return parseJsonOrThrow(response, "Analyze Sample API");
 }
@@ -52,15 +64,17 @@ export async function analyzeSample(sampleId) {
  * Upload and analyze a local receipt image file with optional clockwise rotation.
  * @param {File} file User-selected image File object.
  * @param {number} [rotate=0] Extra clockwise rotation in degrees (0, 90, 180, 270).
+ * @param {AbortSignal} [signal] Optional AbortSignal to cancel superseded uploads.
  * @returns {Promise<Object>} Payload matching FastAPI AnalyzeReceiptResponse.
  */
-export async function analyzeUploadedFile(file, rotate = 0) {
+export async function analyzeUploadedFile(file, rotate = 0, signal) {
   const form = new FormData();
   form.append("file", file);
 
   const response = await fetch(`/api/analyze?rotate=${encodeURIComponent(rotate)}`, {
     method: "POST",
     body: form,
+    signal,
   });
   return parseJsonOrThrow(response, "Analyze Upload API");
 }

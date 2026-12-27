@@ -10,13 +10,13 @@
 
 | Example | Difficulty | Pass-1 Exact Match | Pass-1 Math Audit | Pass-2 Triggered | Final Exact Match | Final Math Audit | Needs Human Review | Total Latency |
 |---|---|---|---|---|---|---|---|---:|
-| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2186 ms |
-| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2095 ms |
-| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (4/5) | FAIL | Yes | PASS (5/5) | PASS | Yes | 2984 ms |
-| 4. Obscured Price Ink Blot (Human Fallback Test, USD) | `extreme` | FAIL (1/3) | FAIL | Yes | FAIL (1/3) | FAIL | Yes | 3828 ms |
-| 5. Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.) | `real_world` | FAIL (4/4) | FAIL | No | PASS (4/4) | PASS | No | 2304 ms |
-| 6. Real Photo: Crumpled Cafe Receipt + Discount (IDR) | `real_world` | FAIL (2/3) | FAIL | Yes | PASS (3/3) | PASS | No | 2308 ms |
-| 7. Real Photo: 6-Item Dining + Service + PB1 Tax (IDR) | `real_world` | FAIL (6/6) | FAIL | Yes | PASS (6/6) | PASS | No | 3798 ms |
+| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2512 ms |
+| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2364 ms |
+| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | FAIL (4/5) | FAIL | Yes | PASS (5/5) | PASS | Yes | 3762 ms |
+| 4. Obscured Price Ink Blot (Human Fallback Test, USD) | `extreme` | FAIL (1/3) | FAIL | Yes | FAIL (1/3) | FAIL | Yes | 5289 ms |
+| 5. Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.) | `real_world` | FAIL (4/4) | FAIL | No | PASS (4/4) | PASS | No | 3940 ms |
+| 6. Real Photo: Crumpled Cafe Receipt + Discount (IDR) | `real_world` | FAIL (2/3) | FAIL | Yes | PASS (3/3) | PASS | No | 3607 ms |
+| 7. Real Photo: 6-Item Dining + Service + PB1 Tax (IDR) | `real_world` | FAIL (6/6) | FAIL | Yes | PASS (6/6) | PASS | No | 7182 ms |
 
 ---
 ## Example 1: Clean Bistro Receipt (USD)
@@ -37,7 +37,7 @@
 
 - **Expected Totals:** Subtotal=`82.00` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2151 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2470 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -106,7 +106,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2186 ms)
+### 4. Final Result & Corrections Applied (Total 2512 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -141,7 +141,7 @@
 
 - **Expected Totals:** Subtotal=`304.00` | Tax=`0.00` | Service=`30.40` | Tip=`0.00` | Discount=`-20.00` | **Grand Total=`314.40`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2078 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2346 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -206,7 +206,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2095 ms)
+### 4. Final Result & Corrections Applied (Total 2364 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -242,7 +242,7 @@
 
 - **Expected Totals:** Subtotal=`76.00` | Tax=`6.46` | Service=`0.00` | Tip=`12.00` | Discount=`-0.00` | **Grand Total=`94.46`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2517 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2999 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -323,7 +323,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2984 ms)
+### 4. Final Result & Corrections Applied (Total 3762 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -358,7 +358,7 @@
 
 - **Expected Totals:** Subtotal=`44.00` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 1764 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2201 ms)
 - **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -422,7 +422,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 3828 ms)
+### 4. Final Result & Corrections Applied (Total 5289 ms)
 - **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -457,7 +457,7 @@
 
 - **Expected Totals:** Subtotal=`54.50` | Tax=`0.00` | Service=`0.00` | Tip=`0.00` | Discount=`-0.00` | **Grand Total=`54.50`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2083 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 3634 ms)
 - **Merchant:** Berghotel Grosse Scheidegg | **Currency:** CHF | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -522,7 +522,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2304 ms)
+### 4. Final Result & Corrections Applied (Total 3940 ms)
 - **Merchant:** Berghotel Grosse Scheidegg | **Currency:** CHF | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -556,7 +556,7 @@
 
 - **Expected Totals:** Subtotal=`194000.00` | Tax=`0.00` | Service=`0.00` | Tip=`0.00` | Discount=`-19400.00` | **Grand Total=`174600.00`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 1833 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2456 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -618,7 +618,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2308 ms)
+### 4. Final Result & Corrections Applied (Total 3607 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -655,7 +655,7 @@
 
 - **Expected Totals:** Subtotal=`238000.00` | Tax=`25585.00` | Service=`17850.00` | Tip=`0.00` | Discount=`-0.00` | **Grand Total=`281435.00`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2794 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 3969 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -743,7 +743,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 3798 ms)
+### 4. Final Result & Corrections Applied (Total 7182 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |

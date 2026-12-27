@@ -84,20 +84,30 @@ def register_heif_support() -> bool:
         return False
 
 
-def encode_image_data_url(img: Image.Image, fmt: str = "PNG") -> str:
+def encode_image_data_url(
+    img: Image.Image,
+    fmt: str = "PNG",
+    jpeg_quality: int = 92,
+) -> str:
     """Serialize a PIL image to an inline base64 data URI for local llama-server calls.
 
     Args:
         img: Source PIL image.
         fmt: Output format ("PNG" or "JPEG").
+        jpeg_quality: Quality factor (1-95) used when fmt is "JPEG".
 
     Returns:
         Data URI string ready for OpenAI-compatible image_url payloads.
     """
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, format=fmt)
+    rgb = img.convert("RGB")
+    if fmt.upper() == "JPEG":
+        rgb.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
+        mime = "image/jpeg"
+    else:
+        rgb.save(buf, format="PNG")
+        mime = "image/png"
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-    mime = "image/png" if fmt.upper() == "PNG" else "image/jpeg"
     return f"data:{mime};base64,{encoded}"
 
 

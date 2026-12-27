@@ -102,8 +102,9 @@ Open **http://127.0.0.1:8000** in your browser. Click any bundled sample receipt
 | `backend/image_ops.py` | HEIC opener, EXIF auto-orientation, desk trimming, 3x price strip crop, shadow removal |
 | `backend/privacy.py` | Local PII/card-digit pattern detection and payment-footer redaction |
 | `backend/schemas.py` | Pydantic models for receipt parsing, auditing, splitting, and trip settlement |
-| `backend/vision_client.py` | Local VisionPsy2-850M client and cross-pass multi-view reconciler |
 | `backend/math_audit.py` | Deterministic arithmetic verifier (line qty, subtotal, grand total, confidence) |
+| `backend/reconciler.py` | Pure-Python JSON/number sanitizer, currency normalizer, and multi-view math reconciler |
+| `backend/vision_client.py` | Local pooled `llama-server` VisionPsy2-850M inference orchestrator |
 | `backend/splitter.py` | Penny-exact single-receipt bill splitter |
 | `backend/settlement.py` | Multi-receipt trip ledger and currency-isolated minimum-transfer settler |
 | `backend/main.py` | FastAPI API and zero-build static frontend host |

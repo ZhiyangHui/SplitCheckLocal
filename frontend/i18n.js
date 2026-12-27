@@ -135,6 +135,7 @@ export const TRANSLATIONS = {
       "review totals before settling.",
     pass2UniqueZh: "",
     pass2FromStripLabel: "(from 3x zoomed strip)",
+    copyFallbackError: "Clipboard write blocked by browser; please copy text manually.",
   },
 
   zh: {
@@ -288,8 +289,24 @@ export const TRANSLATIONS = {
     pass2QtyDetailZh: "通过收据数学恒等式自动消除了多份菜品行总价误乘数量的歧义。",
     pass2FooterTaxZh:
       "菜品明细已匹配小计，3 倍放大价格列在底部实测读回遗漏税费（{tax}），补齐总额（{tot}）。",
+    pass2NoMatchZh: "已交叉检验 {combos} 种真实视觉读数组合，均未在误差范围内满足数学恒等式。",
+    pass2ShadowFailZh: "去阴影全图兜底重读仍未通过数学核验，已拒绝盲猜并交由人工确认。",
+    pass2AmbiguousZh: "检测到 {count} 组同时满足数学恒等式的候选组合，拒绝盲猜并交由人工确认。",
+    pass2ShadowAdoptedZh: "去阴影全图兜底重读已通过全部确定性数学恒等式校验。",
     visualNoteBlurred: "局部模糊/遮挡",
+    visualNoteFaded: "字迹褪色",
     visualNoteStained: "存在污渍干扰",
+    issueSubtotalMismatch: "菜品小计合计（{obs}）与小票印出小计（{exp}）不一致，差额 {delta}。",
+    issueGrandTotalMismatch: "核算应付总额（{obs}）与小票印出总额（{exp}）不一致，差额 {delta}。",
+    issueLowConfidence: "「{item}」视觉置信度较低（{note}），建议核对金额。",
+    issueBlurryImage: "VisionPsy2 检测到小票存在模糊、褪色或局部遮挡。",
+    issueNoItems: "未能从小票中识别出有效菜品行。",
+    issueMissingTotal: "未能从小票中读取到应付总额。",
+    issueNegPrice: "存在负数菜品金额，请检查该行录入。",
+    issueLineMult: "数量 × 单价与行金额不符，差额 {delta}。",
+    hintSingleDigitZh:
+      "请核对「{item}」：疑似单字 {oldCh}→{newCh} 误读（{orig} → {cand}），可正好消除 {delta} 差额。",
+    copyFallbackError: "浏览器禁止自动写入剪贴板，请手动复制。",
   },
 };
 
@@ -360,4 +377,167 @@ export function formatReconcileNote(lang, splitData) {
     });
   }
   return splitData.penny_adjustment_note || null;
+}
+
+/**
+ * Localize backend self-heal details, diff fields, and visual notes for the active locale.
+ * @param {"en"|"zh"} lang Active locale code.
+ * @param {string} raw Backend-authored English message or note.
+ * @returns {string} Localized text in Chinese mode, or original English text.
+ */
+export function localizeBackendText(lang, raw) {
+  if (lang !== "zh" || !raw) {
+    return raw || "";
+  }
+  const healedRowMatch = raw.match(
+    /Auto-corrected from Pass-1 ([\d.]+) -> Pass-2 zoomed crop ([\d.]+)/
+  );
+  if (healedRowMatch) {
+    return t(lang, "pass2HealedRowZh", {
+      oldVal: healedRowMatch[1],
+      newVal: healedRowMatch[2],
+    });
+  }
+  const extRowMatch = raw.match(/Auto-corrected extended line price: ([\d.]+) -> ([\d.]+)/);
+  if (extRowMatch) {
+    return t(lang, "pass2ExtRowZh", { oldVal: extRowMatch[1], newVal: extRowMatch[2] });
+  }
+  const uniqueRegex = new RegExp(
+    "Disputed readings between .*?: (.+?)\\. Exactly 1 combination satisfied " +
+      ".*?subtotal \\(([\\d.]+)\\).*?grand total \\(([\\d.]+)\\)"
+  );
+  const uniqueMatch = raw.match(uniqueRegex);
+  if (uniqueMatch) {
+    return t(lang, "pass2UniqueZh", {
+      disputes: uniqueMatch[1],
+      sub: uniqueMatch[2],
+      tot: uniqueMatch[3],
+    });
+  }
+  const taxInclMatch = raw.match(
+    /Printed tax \(([\d.]+)\) is already included inside item prices and grand total \(([\d.]+)\)/
+  );
+  if (taxInclMatch) {
+    return t(lang, "pass2TaxInclDetailZh", { tax: taxInclMatch[1], tot: taxInclMatch[2] });
+  }
+  if (raw.includes("Resolved multi-quantity extended-price ambiguity")) {
+    return t(lang, "pass2QtyDetailZh");
+  }
+  const footerTaxMatch = raw.match(
+    /observed footer tax \(([\d.]+)\) completing grand total \(([\d.]+)\)/
+  );
+  if (footerTaxMatch) {
+    return t(lang, "pass2FooterTaxZh", { tax: footerTaxMatch[1], tot: footerTaxMatch[2] });
+  }
+  if (raw.includes("agreed on every price and satisfied all math invariants")) {
+    return t(lang, "pass2ViewsConfirmedZh");
+  }
+  const noMatch = raw.match(/Tested (\d+) combinations; none matched/);
+  if (noMatch) {
+    return t(lang, "pass2NoMatchZh", { combos: noMatch[1] });
+  }
+  const ambigMatch = raw.match(/Found (\d+) valid combinations across disputed views/);
+  if (ambigMatch) {
+    return t(lang, "pass2AmbiguousZh", { count: ambigMatch[1] });
+  }
+  if (raw.includes("Shadow-normalized fallback also failed math")) {
+    return t(lang, "pass2ShadowFailZh");
+  }
+  if (raw.includes("Shadow-normalized full re-read passed every deterministic math")) {
+    return t(lang, "pass2ShadowAdoptedZh");
+  }
+  const lower = raw.trim().toLowerCase();
+  if (["blurry", "blurred", "obscured", "ink blot", "partially obscured"].includes(lower)) {
+    return t(lang, "visualNoteBlurred");
+  }
+  if (lower === "faded") {
+    return t(lang, "visualNoteFaded");
+  }
+  if (lower === "stained") {
+    return t(lang, "visualNoteStained");
+  }
+  return raw
+    .replace(/^tax:\s*/i, "税费：")
+    .replace(/^subtotal:\s*/i, "小计：")
+    .replaceAll("(from 3x zoomed strip)", t(lang, "pass2FromStripLabel"))
+    .replaceAll("(from 3x zoomed footer)", t(lang, "pass2FromFooterLabel"))
+    .replaceAll("(extended price, not unit)", t(lang, "pass2ExtPriceLabel"))
+    .replaceAll("(already included in Total)", t(lang, "pass2TaxInclLabel"));
+}
+
+/**
+ * Localize a structured AuditIssue returned by /api/audit using its machine code.
+ * @param {"en"|"zh"} lang Active locale code.
+ * @param {Object} issue AuditIssue object with code, message, expected/observed/delta.
+ * @returns {string} Localized human-readable audit explanation.
+ */
+export function localizeAuditIssue(lang, issue) {
+  if (lang !== "zh" || !issue) {
+    return issue?.message || "";
+  }
+  const fmt = (n) => (n != null ? Number(n).toFixed(2) : "N/A");
+  const fmtDelta = (d) => (d != null ? `${d >= 0 ? "+" : ""}${Number(d).toFixed(2)}` : "0.00");
+
+  switch (issue.code) {
+    case "SUBTOTAL_MISMATCH":
+      return t(lang, "issueSubtotalMismatch", {
+        obs: fmt(issue.observed_value),
+        exp: fmt(issue.expected_value),
+        delta: fmtDelta(issue.delta),
+      });
+    case "GRAND_TOTAL_MISMATCH":
+      return t(lang, "issueGrandTotalMismatch", {
+        obs: fmt(issue.observed_value),
+        exp: fmt(issue.expected_value),
+        delta: fmtDelta(issue.delta),
+      });
+    case "BLURRY_OR_DAMAGED_IMAGE":
+      return t(lang, "issueBlurryImage");
+    case "NO_ITEMS_EXTRACTED":
+      return t(lang, "issueNoItems");
+    case "MISSING_GRAND_TOTAL":
+      return t(lang, "issueMissingTotal");
+    case "NEGATIVE_LINE_PRICE":
+      return t(lang, "issueNegPrice");
+    case "LINE_MULTIPLICATION_MISMATCH":
+      return t(lang, "issueLineMult", { delta: fmtDelta(issue.delta) });
+    case "LOW_VISUAL_CONFIDENCE": {
+      const m = (issue.message || "").match(/on '(.+?)' \((.+?)\)/);
+      if (m) {
+        return t(lang, "issueLowConfidence", {
+          item: m[1],
+          note: localizeBackendText(lang, m[2]),
+        });
+      }
+      return issue.message;
+    }
+    default:
+      return issue.message;
+  }
+}
+
+/**
+ * Localize a single-digit OCR confusion hint returned by /api/audit.
+ * @param {"en"|"zh"} lang Active locale code.
+ * @param {string} hint Raw English hint string.
+ * @returns {string} Localized hint string.
+ */
+export function localizeDiscrepancyHint(lang, hint) {
+  if (lang !== "zh" || !hint) {
+    return hint || "";
+  }
+  const m = hint.match(
+    /Check '(.+?)': single-digit (\d)->(\d) confusion \(([\d.]+) -> ([\d.]+)\) .*? ([+-][\d.]+) gap/
+  );
+  if (!m) {
+    return hint;
+  }
+  return t(lang, "hintSingleDigitZh", {
+    item: m[1],
+    oldCh: m[2],
+    newCh: m[3],
+    orig: m[4],
+    cand: m[5],
+    delta: m[6],
+  });
 }

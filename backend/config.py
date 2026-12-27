@@ -19,10 +19,12 @@ EVAL_DIR = REPO_ROOT / "eval"
 
 # Application metadata
 APP_NAME = "SplitCheckLocal"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 
 # Upload guardrails and smartphone capture normalization bounds
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 1024 * 1024
+MAX_DECODED_PIXELS = 40_000_000
 MAX_INPUT_LONG_EDGE_PX = 1600
 VALID_ROTATION_DEGREES = (0, 90, 180, 270)
 EXIF_ORIENTATION_TAG = 274

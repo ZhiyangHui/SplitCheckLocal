@@ -248,8 +248,8 @@ def obscure_price_with_ink_blot(img: Image.Image) -> Image.Image:
     return merged.filter(ImageFilter.GaussianBlur(radius=0.8))
 
 
-def main() -> None:
-    """Generate four Track 01 benchmark receipt images and ground_truth.json."""
+def _generate_synthetic_images() -> None:
+    """Render and save the four controlled synthetic benchmark receipts into samples/."""
     SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
 
     sample_1 = render_receipt(
@@ -358,7 +358,10 @@ def main() -> None:
     )
     obscure_price_with_ink_blot(sample_4_clean).save(SAMPLES_DIR / "04_torn_missing_digit.png")
 
-    ground_truth = [
+
+def _build_synthetic_ground_truth() -> list[dict]:
+    """Return expected ground-truth metadata for the four synthetic benchmark receipts."""
+    return [
         {
             "id": "sample_01",
             "title": "Clean Bistro Receipt (USD)",
@@ -543,8 +546,10 @@ def main() -> None:
         },
     ]
 
-    # Append CC-licensed real-world benchmark receipts when bundled in samples/
-    real_world_samples = [
+
+def _build_real_world_ground_truth() -> list[dict]:
+    """Return expected ground-truth metadata for bundled CC-licensed real-world photos."""
+    return [
         {
             "id": "sample_05",
             "title": "Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.)",
@@ -685,7 +690,13 @@ def main() -> None:
             },
         },
     ]
-    for entry in real_world_samples:
+
+
+def main() -> None:
+    """Generate four synthetic benchmark receipts and emit the combined ground_truth.json."""
+    _generate_synthetic_images()
+    ground_truth = _build_synthetic_ground_truth()
+    for entry in _build_real_world_ground_truth():
         if (SAMPLES_DIR / entry["filename"]).exists():
             ground_truth.append(entry)
 

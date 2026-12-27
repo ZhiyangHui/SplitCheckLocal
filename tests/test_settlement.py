@@ -93,3 +93,26 @@ def test_mixed_currencies_remain_strictly_isolated() -> None:
     assert set(currencies.keys()) == {"USD", "HKD"}
     assert currencies["USD"].transfers[0].amount == 10.00
     assert currencies["HKD"].transfers[0].amount == 100.00
+
+
+def test_unbalanced_receipt_preserves_zero_sum_net_balances() -> None:
+    """Even if a draft receipt total disagrees with item sums, net balances must sum to 0.00."""
+    draft = _receipt("Unbalanced Cafe", "USD", 25.00)
+    draft.total = 20.00
+    req = TripSettlementRequest(
+        receipts=[
+            TripReceiptEntry(
+                receipt_id="r_unbal",
+                paid_by="Alice",
+                receipt=draft,
+                diners=["Alice", "Bob"],
+            )
+        ]
+    )
+    res = compute_trip_settlement(req)
+    usd = res.settlements[0]
+
+    assert round(sum(b.net_balance for b in usd.balances), 2) == 0.0
+    assert usd.transfers[0].from_diner == "Bob"
+    assert usd.transfers[0].to_diner == "Alice"
+    assert usd.transfers[0].amount == 12.50

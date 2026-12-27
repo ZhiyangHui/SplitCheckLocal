@@ -92,8 +92,10 @@ def _settle_currency_group(
     for entry in entries:
         payer = entry.paid_by.strip()
         split_result = compute_split(entry.to_split_request())
-        total_spend = round_currency(total_spend + split_result.grand_total)
-        paid_map[payer] = round_currency(paid_map[payer] + split_result.grand_total)
+        # Credit payer by reconciled_sum so sum(paid) == sum(owed) holds even for unbalanced drafts
+        settled_total = split_result.reconciled_sum
+        total_spend = round_currency(total_spend + settled_total)
+        paid_map[payer] = round_currency(paid_map[payer] + settled_total)
         if payer not in all_diners:
             all_diners.append(payer)
 

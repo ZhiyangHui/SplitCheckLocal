@@ -19,7 +19,15 @@ import {
   downloadSplitCardPng,
   downloadSplitCsv,
 } from "/static/export.js";
-import { formatReconcileNote, getInitialLang, saveLang, t } from "/static/i18n.js";
+import {
+  formatReconcileNote,
+  getInitialLang,
+  localizeAuditIssue,
+  localizeBackendText,
+  localizeDiscrepancyHint,
+  saveLang,
+  t,
+} from "/static/i18n.js";
 
 // Default table diners and localStorage keys for browser session persistence
 const DEFAULT_DINERS = ["Alice", "Bob", "Charlie"];
@@ -60,6 +68,7 @@ const state = {
   lang: getInitialLang(),
   healthStatus: "checking",
   requestSeq: 0,
+  activeAbortController: null,
   samples: [],
   activeSampleId: null,
   uploadedFile: null,
@@ -252,12 +261,25 @@ function setLoading(isLoading) {
 }
 
 /**
+ * Abort any in-flight receipt analysis HTTP request and create a fresh AbortController.
+ * @returns {AbortSignal} Signal bound to the newly created AbortController.
+ */
+function resetAnalysisAbortSignal() {
+  if (state.activeAbortController) {
+    state.activeAbortController.abort();
+  }
+  state.activeAbortController = new AbortController();
+  return state.activeAbortController.signal;
+}
+
+/**
  * Run local VisionPsy2 analysis on a bundled benchmark receipt with stale-response guard.
  * @param {Object} sample Sample metadata entry from /api/samples.
  * @returns {Promise<void>}
  */
 async function runSampleAnalysis(sample) {
   const seq = ++state.requestSeq;
+  const signal = resetAnalysisAbortSignal();
   showError(null);
   revokeUploadedObjectUrl();
 
@@ -273,13 +295,13 @@ async function runSampleAnalysis(sample) {
   setLoading(true);
 
   try {
-    const data = await analyzeSample(sample.id);
+    const data = await analyzeSample(sample.id, signal);
     if (seq !== state.requestSeq) {
       return;
     }
     applyAnalysisResult(data);
   } catch (err) {
-    if (seq !== state.requestSeq) {
+    if (err?.name === "AbortError" || seq !== state.requestSeq) {
       return;
     }
     showError(`${tr("analysisFailed")} ${err.message}`);
@@ -295,6 +317,7 @@ async function runSampleAnalysis(sample) {
  */
 async function runUploadedAnalysis(file, rotateDeg = 0) {
   const seq = ++state.requestSeq;
+  const signal = resetAnalysisAbortSignal();
   showError(null);
   revokeUploadedObjectUrl();
 
@@ -313,13 +336,13 @@ async function runUploadedAnalysis(file, rotateDeg = 0) {
   setLoading(true);
 
   try {
-    const data = await analyzeUploadedFile(file, state.uploadRotationDeg);
+    const data = await analyzeUploadedFile(file, state.uploadRotationDeg, signal);
     if (seq !== state.requestSeq) {
       return;
     }
     applyAnalysisResult(data);
   } catch (err) {
-    if (seq !== state.requestSeq) {
+    if (err?.name === "AbortError" || seq !== state.requestSeq) {
       return;
     }
     showError(`${tr("analysisFailed")} ${err.message}`);
@@ -454,71 +477,6 @@ function renderPreprocessBar(data) {
 }
 
 /**
- * Translate known backend self-heal and visual-note templates into the active UI language.
- * @param {string} raw Backend-authored English note or correction detail string.
- * @returns {string} Localized text in Chinese mode, or original English text.
- */
-function localizeBackendText(raw) {
-  if (state.lang !== "zh" || !raw) {
-    return raw || "";
-  }
-  const healedRowMatch = raw.match(
-    /Auto-corrected from Pass-1 ([\d.]+) -> Pass-2 zoomed crop ([\d.]+)/
-  );
-  if (healedRowMatch) {
-    return tr("pass2HealedRowZh", { oldVal: healedRowMatch[1], newVal: healedRowMatch[2] });
-  }
-  const uniqueRegex = new RegExp(
-    "Disputed readings between .*?: (.+?)\\. Exactly 1 combination satisfied " +
-      ".*?subtotal \\(([\\d.]+)\\).*?grand total \\(([\\d.]+)\\)"
-  );
-  const uniqueMatch = raw.match(uniqueRegex);
-  if (uniqueMatch) {
-    return tr("pass2UniqueZh", {
-      disputes: uniqueMatch[1],
-      sub: uniqueMatch[2],
-      tot: uniqueMatch[3],
-    });
-  }
-  const extRowMatch = raw.match(
-    /Auto-corrected extended line price: ([\d.]+) -> ([\d.]+)/
-  );
-  if (extRowMatch) {
-    return tr("pass2ExtRowZh", { oldVal: extRowMatch[1], newVal: extRowMatch[2] });
-  }
-  const taxInclMatch = raw.match(
-    /Printed tax \(([\d.]+)\) is already included inside item prices and grand total \(([\d.]+)\)/
-  );
-  if (taxInclMatch) {
-    return tr("pass2TaxInclDetailZh", { tax: taxInclMatch[1], tot: taxInclMatch[2] });
-  }
-  if (raw.includes("Resolved multi-quantity extended-price ambiguity")) {
-    return tr("pass2QtyDetailZh");
-  }
-  const footerTaxMatch = raw.match(
-    /observed footer tax \(([\d.]+)\) completing grand total \(([\d.]+)\)/
-  );
-  if (footerTaxMatch) {
-    return tr("pass2FooterTaxZh", { tax: footerTaxMatch[1], tot: footerTaxMatch[2] });
-  }
-  if (raw.includes("agreed on every price and satisfied all math invariants")) {
-    return tr("pass2ViewsConfirmedZh");
-  }
-  const lower = raw.trim().toLowerCase();
-  if (lower === "blurred" || lower === "obscured" || lower === "ink blot") {
-    return tr("visualNoteBlurred");
-  }
-  if (lower === "stained") {
-    return tr("visualNoteStained");
-  }
-  return raw
-    .replaceAll("(from 3x zoomed strip)", tr("pass2FromStripLabel"))
-    .replaceAll("(from 3x zoomed footer)", tr("pass2FromFooterLabel"))
-    .replaceAll("(extended price, not unit)", tr("pass2ExtPriceLabel"))
-    .replaceAll("(already included in Total)", tr("pass2TaxInclLabel"));
-}
-
-/**
  * Render the Pass-2 zoomed price-column crop preview and field diffs when triggered.
  * @param {Object} data AnalyzeReceiptResponse from the backend.
  */
@@ -553,7 +511,7 @@ function renderPass2Inspector(data) {
   `;
 
   const summaryParts = (data.auto_corrections || []).map((step) =>
-    localizeBackendText(step.detail)
+    localizeBackendText(state.lang, step.detail)
   );
   byId("pass2Summary").textContent = summaryParts.join(" ");
 
@@ -562,7 +520,7 @@ function renderPass2Inspector(data) {
   (data.auto_corrections || []).forEach((step) => {
     (step.changed_fields || []).forEach((change) => {
       const li = document.createElement("li");
-      li.textContent = localizeBackendText(change);
+      li.textContent = localizeBackendText(state.lang, change);
       diffList.appendChild(li);
     });
   });
@@ -616,8 +574,8 @@ function renderAuditBanner() {
   if (wasHealed) {
     const titleKey = analysis.second_pass_triggered ? "bannerHealedTitle" : "bannerHealedDetTitle";
     const detailLines = healedSteps.map((step) => {
-      const diffs = step.changed_fields.map((c) => localizeBackendText(c)).join("; ");
-      return `${localizeBackendText(step.detail)} (${diffs})`;
+      const diffs = step.changed_fields.map((c) => localizeBackendText(state.lang, c)).join("; ");
+      return `${localizeBackendText(state.lang, step.detail)} (${diffs})`;
     });
     const delta = analysis.raw_audit.subtotal_delta;
     const sign = delta >= 0 ? "+" : "";
@@ -649,11 +607,13 @@ function renderAuditBanner() {
     return;
   }
 
-  const issueHtml = audit.issues.map((issue) => `- ${escapeHtml(issue.message)}`).join("<br>");
+  const issueHtml = audit.issues
+    .map((issue) => `- ${escapeHtml(localizeAuditIssue(state.lang, issue))}`)
+    .join("<br>");
   const hints = audit.discrepancy_hints || [];
   const hintsHtml = hints.length
     ? `<div class="hints-box"><strong>${escapeHtml(tr("likelyFixHint"))}</strong><br>${hints
-        .map((h) => `- ${escapeHtml(h)}`)
+        .map((h) => `- ${escapeHtml(localizeDiscrepancyHint(state.lang, h))}`)
         .join("<br>")}</div>`
     : "";
 
@@ -751,7 +711,7 @@ function buildItemRow(item, lowConfSet) {
   if (item.visual_note) {
     const noteDiv = document.createElement("div");
     noteDiv.className = "item-note";
-    noteDiv.textContent = localizeBackendText(item.visual_note);
+    noteDiv.textContent = localizeBackendText(state.lang, item.visual_note);
     tdName.appendChild(noteDiv);
   }
 
@@ -1280,11 +1240,15 @@ function bindExportAndUploadEvents() {
     if (!state.lastSplitText) {
       return;
     }
-    await navigator.clipboard.writeText(state.lastSplitText);
-    byId("copyBtn").textContent = tr("copied");
-    setTimeout(() => {
-      byId("copyBtn").textContent = tr("copySummary");
-    }, COPY_FEEDBACK_MS);
+    try {
+      await navigator.clipboard.writeText(state.lastSplitText);
+      byId("copyBtn").textContent = tr("copied");
+      setTimeout(() => {
+        byId("copyBtn").textContent = tr("copySummary");
+      }, COPY_FEEDBACK_MS);
+    } catch {
+      showError(tr("copyFallbackError"));
+    }
   };
 
   byId("pngBtn").onclick = () => {
@@ -1308,11 +1272,15 @@ function bindExportAndUploadEvents() {
     if (!state.lastTripText) {
       return;
     }
-    await navigator.clipboard.writeText(state.lastTripText);
-    byId("copyTripBtn").textContent = tr("copied");
-    setTimeout(() => {
-      byId("copyTripBtn").textContent = tr("copySettlement");
-    }, COPY_FEEDBACK_MS);
+    try {
+      await navigator.clipboard.writeText(state.lastTripText);
+      byId("copyTripBtn").textContent = tr("copied");
+      setTimeout(() => {
+        byId("copyTripBtn").textContent = tr("copySettlement");
+      }, COPY_FEEDBACK_MS);
+    } catch {
+      showError(tr("copyFallbackError"));
+    }
   };
 
   byId("clearTripBtn").onclick = () => {
