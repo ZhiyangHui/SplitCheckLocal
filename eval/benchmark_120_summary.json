@@ -1,0 +1,909 @@
+{
+  "overall": {
+    "count": 120,
+    "pass1_total_exact": 97,
+    "pass1_total_exact_pct": 80.8,
+    "final_total_exact": 102,
+    "final_total_exact_pct": 85.0,
+    "pass1_math_passed": 38,
+    "final_math_passed": 76,
+    "final_math_passed_pct": 63.3,
+    "second_pass_triggered": 101,
+    "verified_exact": 69,
+    "verified_exact_pct": 57.5,
+    "review_exact": 33,
+    "safe_escalated": 14,
+    "silent_wrong_total": 4,
+    "silent_wrong_total_pct": 3.3,
+    "errors": 0,
+    "verified_precision_pct": 94.5,
+    "median_latency_ms": 4135.0,
+    "p95_latency_ms": 10942.0
+  },
+  "by_source": {
+    "cord_v2_test": {
+      "count": 45,
+      "pass1_total_exact": 35,
+      "pass1_total_exact_pct": 77.8,
+      "final_total_exact": 38,
+      "final_total_exact_pct": 84.4,
+      "pass1_math_passed": 21,
+      "final_math_passed": 35,
+      "final_math_passed_pct": 77.8,
+      "second_pass_triggered": 44,
+      "verified_exact": 32,
+      "verified_exact_pct": 71.1,
+      "review_exact": 6,
+      "safe_escalated": 5,
+      "silent_wrong_total": 2,
+      "silent_wrong_total_pct": 4.4,
+      "errors": 0,
+      "verified_precision_pct": 94.1,
+      "median_latency_ms": 3464.0,
+      "p95_latency_ms": 8898.0
+    },
+    "sroie_test": {
+      "count": 30,
+      "pass1_total_exact": 23,
+      "pass1_total_exact_pct": 76.7,
+      "final_total_exact": 25,
+      "final_total_exact_pct": 83.3,
+      "pass1_math_passed": 8,
+      "final_math_passed": 18,
+      "final_math_passed_pct": 60.0,
+      "second_pass_triggered": 21,
+      "verified_exact": 16,
+      "verified_exact_pct": 53.3,
+      "review_exact": 9,
+      "safe_escalated": 4,
+      "silent_wrong_total": 1,
+      "silent_wrong_total_pct": 3.3,
+      "errors": 0,
+      "verified_precision_pct": 94.1,
+      "median_latency_ms": 4001.0,
+      "p95_latency_ms": 9250.0
+    },
+    "wildreceipt_test": {
+      "count": 45,
+      "pass1_total_exact": 39,
+      "pass1_total_exact_pct": 86.7,
+      "final_total_exact": 39,
+      "final_total_exact_pct": 86.7,
+      "pass1_math_passed": 9,
+      "final_math_passed": 23,
+      "final_math_passed_pct": 51.1,
+      "second_pass_triggered": 36,
+      "verified_exact": 21,
+      "verified_exact_pct": 46.7,
+      "review_exact": 18,
+      "safe_escalated": 5,
+      "silent_wrong_total": 1,
+      "silent_wrong_total_pct": 2.2,
+      "errors": 0,
+      "verified_precision_pct": 95.5,
+      "median_latency_ms": 4901.0,
+      "p95_latency_ms": 12046.0
+    }
+  },
+  "silent_wrong_cases": [
+    {
+      "sample_id": "cord_v2_test_0012",
+      "source_id": "cord_v2_test",
+      "gt_total": 120000.0,
+      "pass1_total": 120.0,
+      "final_total": 120.0,
+      "final_subtotal": 120.0,
+      "item_count": 1,
+      "actions": [
+        "views_agreed_confirmed"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0021",
+      "source_id": "cord_v2_test",
+      "gt_total": 38000.0,
+      "pass1_total": 38.0,
+      "final_total": 38.0,
+      "final_subtotal": 38.0,
+      "item_count": 2,
+      "actions": [
+        "views_agreed_confirmed"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0043",
+      "source_id": "wildreceipt_test",
+      "gt_total": 136.5,
+      "pass1_total": 136.95,
+      "final_total": 136.95,
+      "final_subtotal": 151.95,
+      "item_count": 20,
+      "actions": [
+        "resolved_extended_line_price"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0028",
+      "source_id": "sroie_test",
+      "gt_total": 8.5,
+      "pass1_total": 8.96,
+      "final_total": 8.96,
+      "final_subtotal": 8.5,
+      "item_count": 2,
+      "actions": []
+    }
+  ],
+  "escalated_cases": [
+    {
+      "sample_id": "cord_v2_test_0006",
+      "source_id": "cord_v2_test",
+      "gt_total": 46000.0,
+      "pass1_total": 46000.0,
+      "final_total": 46000.0,
+      "item_count": 3,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0007",
+      "source_id": "cord_v2_test",
+      "gt_total": 111000.0,
+      "pass1_total": 114000.0,
+      "final_total": 114000.0,
+      "item_count": 1,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0013",
+      "source_id": "cord_v2_test",
+      "gt_total": 51300.0,
+      "pass1_total": 51.3,
+      "final_total": 51.3,
+      "item_count": 2,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "partial_subtotal_verified_correction",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0018",
+      "source_id": "cord_v2_test",
+      "gt_total": 156000.0,
+      "pass1_total": 156000.0,
+      "final_total": 156000.0,
+      "item_count": 0,
+      "issue_codes": [
+        "NO_ITEMS_EXTRACTED",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": []
+    },
+    {
+      "sample_id": "cord_v2_test_0020",
+      "source_id": "cord_v2_test",
+      "gt_total": 377859.0,
+      "pass1_total": 377059.0,
+      "final_total": 377059.0,
+      "item_count": 5,
+      "issue_codes": [
+        "LINE_MULTIPLICATION_MISMATCH",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0023",
+      "source_id": "cord_v2_test",
+      "gt_total": 63000.0,
+      "pass1_total": 63.0,
+      "final_total": 63000.0,
+      "item_count": 2,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "adopted_shadow_free_pass"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0029",
+      "source_id": "cord_v2_test",
+      "gt_total": 145900.0,
+      "pass1_total": 109.09,
+      "final_total": 109.09,
+      "item_count": 8,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "LOW_VISUAL_CONFIDENCE",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0033",
+      "source_id": "cord_v2_test",
+      "gt_total": 148127.0,
+      "pass1_total": 50500.0,
+      "final_total": 50500.0,
+      "item_count": 3,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0038",
+      "source_id": "cord_v2_test",
+      "gt_total": 664329.0,
+      "pass1_total": 664329.0,
+      "final_total": 664329.0,
+      "item_count": 9,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "resolved_extended_line_price",
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0041",
+      "source_id": "cord_v2_test",
+      "gt_total": 365000.0,
+      "pass1_total": 365000.0,
+      "final_total": 365000.0,
+      "item_count": 9,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "cord_v2_test_0042",
+      "source_id": "cord_v2_test",
+      "gt_total": 16500.0,
+      "pass1_total": 16500.0,
+      "final_total": 16500.0,
+      "item_count": 1,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "rejected_scale_collapse"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0000",
+      "source_id": "wildreceipt_test",
+      "gt_total": 2800.0,
+      "pass1_total": 2800.0,
+      "final_total": 2800.0,
+      "item_count": 7,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0004",
+      "source_id": "wildreceipt_test",
+      "gt_total": 248.6,
+      "pass1_total": 248.6,
+      "final_total": 248.6,
+      "item_count": 9,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "LOW_VISUAL_CONFIDENCE",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "adopted_shadow_free_pass"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0006",
+      "source_id": "wildreceipt_test",
+      "gt_total": 34.5,
+      "pass1_total": 34.5,
+      "final_total": 34.5,
+      "item_count": 6,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "parse_error",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0008",
+      "source_id": "wildreceipt_test",
+      "gt_total": 290.0,
+      "pass1_total": 290.0,
+      "final_total": 290.0,
+      "item_count": 9,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "insufficient_numbers",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0009",
+      "source_id": "wildreceipt_test",
+      "gt_total": 37.71,
+      "pass1_total": 37.71,
+      "final_total": 37.71,
+      "item_count": 10,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0010",
+      "source_id": "wildreceipt_test",
+      "gt_total": 37.0,
+      "pass1_total": 37.0,
+      "final_total": 37.0,
+      "item_count": 13,
+      "issue_codes": [
+        "LINE_MULTIPLICATION_MISMATCH",
+        "LINE_MULTIPLICATION_MISMATCH",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0013",
+      "source_id": "wildreceipt_test",
+      "gt_total": 44.85,
+      "pass1_total": 44.85,
+      "final_total": 44.85,
+      "item_count": 4,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0015",
+      "source_id": "wildreceipt_test",
+      "gt_total": 99.82,
+      "pass1_total": 99.82,
+      "final_total": 99.82,
+      "item_count": 20,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0017",
+      "source_id": "wildreceipt_test",
+      "gt_total": 38.45,
+      "pass1_total": 38.45,
+      "final_total": 38.45,
+      "item_count": 8,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0018",
+      "source_id": "wildreceipt_test",
+      "gt_total": 193660.0,
+      "pass1_total": 193660.0,
+      "final_total": 193660.0,
+      "item_count": 11,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "LOW_VISUAL_CONFIDENCE",
+        "LINE_MULTIPLICATION_MISMATCH",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0029",
+      "source_id": "wildreceipt_test",
+      "gt_total": 13.4,
+      "pass1_total": 13.4,
+      "final_total": 13.4,
+      "item_count": 4,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0031",
+      "source_id": "wildreceipt_test",
+      "gt_total": 89.42,
+      "pass1_total": 104.13,
+      "final_total": 104.13,
+      "item_count": 2,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "resolved_extended_line_price",
+        "partial_subtotal_verified_correction",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0038",
+      "source_id": "wildreceipt_test",
+      "gt_total": 5.0,
+      "pass1_total": 5.0,
+      "final_total": 5.0,
+      "item_count": 1,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "insufficient_numbers",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0044",
+      "source_id": "wildreceipt_test",
+      "gt_total": 2.19,
+      "pass1_total": 2.19,
+      "final_total": 2.19,
+      "item_count": 4,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0045",
+      "source_id": "wildreceipt_test",
+      "gt_total": 70.97,
+      "pass1_total": 70.97,
+      "final_total": 70.97,
+      "item_count": 6,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0046",
+      "source_id": "wildreceipt_test",
+      "gt_total": 59.97,
+      "pass1_total": 59.97,
+      "final_total": 59.97,
+      "item_count": 2,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0048",
+      "source_id": "wildreceipt_test",
+      "gt_total": 5.55,
+      "pass1_total": 0.55,
+      "final_total": 0.55,
+      "item_count": 8,
+      "issue_codes": [
+        "LINE_MULTIPLICATION_MISMATCH",
+        "LINE_MULTIPLICATION_MISMATCH",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0052",
+      "source_id": "wildreceipt_test",
+      "gt_total": 12312.0,
+      "pass1_total": 1460.0,
+      "final_total": 1460.0,
+      "item_count": 7,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0055",
+      "source_id": "wildreceipt_test",
+      "gt_total": 1455.2,
+      "pass1_total": 1453.2,
+      "final_total": 1453.2,
+      "item_count": 6,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0056",
+      "source_id": "wildreceipt_test",
+      "gt_total": 10.04,
+      "pass1_total": 9.38,
+      "final_total": 9.38,
+      "item_count": 7,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0061",
+      "source_id": "wildreceipt_test",
+      "gt_total": 42.28,
+      "pass1_total": 42.28,
+      "final_total": 42.28,
+      "item_count": 5,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0063",
+      "source_id": "wildreceipt_test",
+      "gt_total": 297.0,
+      "pass1_total": 297.0,
+      "final_total": 297.0,
+      "item_count": 6,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "wildreceipt_test_0065",
+      "source_id": "wildreceipt_test",
+      "gt_total": 42.95,
+      "pass1_total": 42.95,
+      "final_total": 42.95,
+      "item_count": 6,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "insufficient_numbers",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0004",
+      "source_id": "sroie_test",
+      "gt_total": 38.9,
+      "pass1_total": 38.9,
+      "final_total": 38.9,
+      "item_count": 5,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0005",
+      "source_id": "sroie_test",
+      "gt_total": 7.3,
+      "pass1_total": 7.71,
+      "final_total": 7.71,
+      "item_count": 3,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0006",
+      "source_id": "sroie_test",
+      "gt_total": 6.35,
+      "pass1_total": 6.0,
+      "final_total": 6.0,
+      "item_count": 1,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0007",
+      "source_id": "sroie_test",
+      "gt_total": 7.95,
+      "pass1_total": 7.95,
+      "final_total": 7.95,
+      "item_count": 4,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "LOW_VISUAL_CONFIDENCE",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH",
+        "BLURRY_OR_DAMAGED_IMAGE"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0009",
+      "source_id": "sroie_test",
+      "gt_total": 278.8,
+      "pass1_total": 278.8,
+      "final_total": 278.8,
+      "item_count": 3,
+      "issue_codes": [
+        "LINE_MULTIPLICATION_MISMATCH"
+      ],
+      "actions": [
+        "resolved_extended_line_price",
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0010",
+      "source_id": "sroie_test",
+      "gt_total": 169.8,
+      "pass1_total": 179.37,
+      "final_total": 179.37,
+      "item_count": 5,
+      "issue_codes": [],
+      "actions": [
+        "inclusive_tax_check_inconclusive"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0011",
+      "source_id": "sroie_test",
+      "gt_total": 1.0,
+      "pass1_total": 0.0,
+      "final_total": 0.0,
+      "item_count": 1,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0012",
+      "source_id": "sroie_test",
+      "gt_total": 278.8,
+      "pass1_total": 278.8,
+      "final_total": 278.8,
+      "item_count": 3,
+      "issue_codes": [
+        "LINE_MULTIPLICATION_MISMATCH"
+      ],
+      "actions": [
+        "resolved_extended_line_price",
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0013",
+      "source_id": "sroie_test",
+      "gt_total": 30.25,
+      "pass1_total": 30.25,
+      "final_total": 30.25,
+      "item_count": 6,
+      "issue_codes": [
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0015",
+      "source_id": "sroie_test",
+      "gt_total": 27.35,
+      "pass1_total": 27.35,
+      "final_total": 27.35,
+      "item_count": 4,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0023",
+      "source_id": "sroie_test",
+      "gt_total": 49.7,
+      "pass1_total": 49.7,
+      "final_total": 49.7,
+      "item_count": 4,
+      "issue_codes": [
+        "LOW_VISUAL_CONFIDENCE",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0024",
+      "source_id": "sroie_test",
+      "gt_total": 269.4,
+      "pass1_total": 269.4,
+      "final_total": 269.4,
+      "item_count": 5,
+      "issue_codes": [
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "no_exact_match_found",
+        "kept_human_review"
+      ]
+    },
+    {
+      "sample_id": "sroie_test_0027",
+      "source_id": "sroie_test",
+      "gt_total": 22.6,
+      "pass1_total": 22.6,
+      "final_total": 22.6,
+      "item_count": 4,
+      "issue_codes": [
+        "LINE_MULTIPLICATION_MISMATCH",
+        "SUBTOTAL_MISMATCH",
+        "GRAND_TOTAL_MISMATCH"
+      ],
+      "actions": [
+        "views_agreed_still_mismatched",
+        "kept_human_review"
+      ]
+    }
+  ]
+}

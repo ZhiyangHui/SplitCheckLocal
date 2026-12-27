@@ -372,18 +372,18 @@ def prepare_receipt_image(
     return output_img, summary
 
 
-def _find_ink_x_bounds(img: Image.Image) -> tuple[int, int]:
-    """Locate the horizontal pixel span of printed receipt ink even on bright tabletops.
+def _find_ink_bounds(img: Image.Image) -> tuple[int, int, int, int]:
+    """Locate the (left, top, right, bottom) pixel span of printed ink on dark or white scans.
 
     Args:
         img: Trimmed receipt RGB image.
 
     Returns:
-        Tuple of (ink_left, ink_right) in pixel coordinates, falling back to (0, width).
+        Tuple of (ink_left, ink_top, ink_right, ink_bottom) in pixel coordinates.
     """
     width, height = img.size
     if width < MIN_TRIM_IMAGE_SIDE_PX or height < MIN_TRIM_IMAGE_SIDE_PX:
-        return 0, width
+        return 0, 0, width, height
 
     gray = ImageOps.grayscale(img)
     thumb_w = min(width, FOREGROUND_SCAN_MAX_WIDTH_PX)
@@ -393,28 +393,51 @@ def _find_ink_x_bounds(img: Image.Image) -> tuple[int, int]:
     s_px = small.load()
     b_px = bg.load()
 
-    y_start = int(thumb_h * PRICE_COL_Y_START_RATIO)
-    y_end = max(y_start + 1, int(thumb_h * PRICE_COL_Y_END_RATIO))
-    band_h = y_end - y_start
+    # First locate vertical ink span to ignore blank white A4 scanner margins
+    ink_rows = [
+        y
+        for y in range(thumb_h)
+        if sum(
+            1
+            for x in range(thumb_w)
+            if (b_px[x, y] - s_px[x, y]) >= INK_DARK_DELTA_THRESHOLD
+        )
+        >= max(2, int(thumb_w * INK_MIN_DARK_FRACTION))
+    ]
+    scale_y = height / thumb_h
+    if ink_rows:
+        y_row_start, y_row_end = ink_rows[0], ink_rows[-1] + 1
+        top = max(0, int(y_row_start * scale_y) - INK_COL_RIGHT_PAD_PX)
+        bottom = min(height, int(y_row_end * scale_y) + INK_COL_RIGHT_PAD_PX)
+        if (bottom - top) < height * INK_MIN_SPAN_RATIO:
+            top, bottom = 0, height
+            y_row_start = int(thumb_h * PRICE_COL_Y_START_RATIO)
+            y_row_end = max(y_row_start + 1, int(thumb_h * PRICE_COL_Y_END_RATIO))
+    else:
+        top, bottom = 0, height
+        y_row_start = int(thumb_h * PRICE_COL_Y_START_RATIO)
+        y_row_end = max(y_row_start + 1, int(thumb_h * PRICE_COL_Y_END_RATIO))
+
+    band_h = max(1, y_row_end - y_row_start)
     ink_cols = [
         x
         for x in range(thumb_w)
         if sum(
             1
-            for y in range(y_start, y_end)
+            for y in range(y_row_start, y_row_end)
             if (b_px[x, y] - s_px[x, y]) >= INK_DARK_DELTA_THRESHOLD
         )
         >= max(2, int(band_h * INK_MIN_DARK_FRACTION))
     ]
     if not ink_cols:
-        return 0, width
+        return 0, top, width, bottom
 
     scale_x = width / thumb_w
     left = max(0, int(ink_cols[0] * scale_x))
     right = min(width, int((ink_cols[-1] + 1) * scale_x) + INK_COL_RIGHT_PAD_PX)
     if (right - left) < width * INK_MIN_SPAN_RATIO:
-        return 0, width
-    return left, right
+        return 0, top, width, bottom
+    return left, top, right, bottom
 
 
 def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
@@ -428,17 +451,15 @@ def crop_and_enhance_price_column(img: Image.Image) -> Image.Image:
     """
     framed = trim_receipt_foreground(img)
     width, height = framed.size
-    ink_left, ink_right = _find_ink_x_bounds(framed)
-    ink_span = ink_right - ink_left
-    x_start = max(0, int(ink_left + ink_span * PRICE_COL_X_START_RATIO))
-    x_end = min(width, max(x_start + 16, int(ink_left + ink_span * PRICE_COL_X_END_RATIO)))
+    ink_left, ink_top, ink_right, ink_bottom = _find_ink_bounds(framed)
+    ink_span_x = ink_right - ink_left
+    ink_span_y = ink_bottom - ink_top
+    x_start = max(0, int(ink_left + ink_span_x * PRICE_COL_X_START_RATIO))
+    x_end = min(width, max(x_start + 16, int(ink_left + ink_span_x * PRICE_COL_X_END_RATIO)))
+    y_start = max(0, int(ink_top + ink_span_y * PRICE_COL_Y_START_RATIO))
+    y_end = min(height, max(y_start + 16, int(ink_top + ink_span_y * PRICE_COL_Y_END_RATIO)))
 
-    crop_box = (
-        x_start,
-        int(height * PRICE_COL_Y_START_RATIO),
-        x_end,
-        int(height * PRICE_COL_Y_END_RATIO),
-    )
+    crop_box = (x_start, y_start, x_end, y_end)
     strip = framed.crop(crop_box)
 
     gray = ImageOps.grayscale(strip)

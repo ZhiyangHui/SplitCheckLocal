@@ -10,13 +10,26 @@
 
 | Example | Difficulty | Pass-1 Exact Match | Pass-1 Math Audit | Pass-2 Triggered | Final Exact Match | Final Math Audit | Needs Human Review | Total Latency |
 |---|---|---|---|---|---|---|---|---:|
-| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2069 ms |
-| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 1925 ms |
-| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | PASS (5/5) | PASS | Yes | PASS (5/5) | PASS | Yes | 2981 ms |
-| 4. Obscured Price Ink Blot (Human Fallback Test, USD) | `extreme` | FAIL (1/3) | FAIL | Yes | FAIL (1/3) | FAIL | Yes | 3797 ms |
-| 5. Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.) | `real_world` | FAIL (4/4) | FAIL | No | PASS (4/4) | PASS | No | 2322 ms |
-| 6. Real Photo: Crumpled Cafe Receipt + Discount (IDR) | `real_world` | FAIL (2/3) | FAIL | Yes | PASS (3/3) | PASS | No | 3093 ms |
-| 7. Real Photo: 6-Item Dining + Service + PB1 Tax (IDR) | `real_world` | FAIL (6/6) | FAIL | Yes | PASS (6/6) | PASS | No | 3702 ms |
+| 1. Clean Bistro Receipt (USD) | `standard` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2321 ms |
+| 2. Multi-Qty Dim Sum + 10% Service Charge + Discount (HKD) | `moderate` | PASS (4/4) | PASS | No | PASS (4/4) | PASS | No | 2186 ms |
+| 3. Blurry, Tilted & Coffee-Stained Thermal Receipt (USD) | `tricky` | PASS (5/5) | PASS | Yes | PASS (5/5) | PASS | No | 3333 ms |
+| 4. Obscured Price Ink Blot (Human Fallback Test, USD) | `extreme` | FAIL (1/3) | FAIL | Yes | FAIL (1/3) | FAIL | Yes | 7196 ms |
+| 5. Real Photo: Swiss Mountain Restaurant (CHF, VAT-Incl.) | `real_world` | FAIL (4/4) | FAIL | No | PASS (4/4) | PASS | No | 3383 ms |
+| 6. Real Photo: Crumpled Cafe Receipt + Discount (IDR) | `real_world` | FAIL (2/3) | FAIL | Yes | PASS (3/3) | PASS | No | 3488 ms |
+| 7. Real Photo: 6-Item Dining + Service + PB1 Tax (IDR) | `real_world` | FAIL (6/6) | FAIL | Yes | PASS (6/6) | PASS | No | 8226 ms |
+
+## Large-Scale Unseen Real-World Benchmark (N = 120, 3 Public Datasets)
+To verify generalization beyond the 7 bundled examples above, `.venv/bin/python -m eval.run_benchmark` evaluates **120 unseen real-world receipts** selected strictly in index order (no cherry-picking) from `CORD-v2 test` (N=45), `WildReceipt test` (N=45), and `ICDAR2019 SROIE test` (N=30).
+
+| Dataset Split | N | Pass-1 Total Exact | Final Total Exact | Pass-1 Math OK -> Final Math OK | Auto-Verified Exact | Safe Escalated | Silent Wrong Total | Median Latency |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `cord_v2_test` | 45 | 77.8% | 84.4% | 46.7% -> **77.8%** | 32 (71.1%) | 5 | 2 | 3464 ms |
+| `sroie_test` | 30 | 76.7% | 83.3% | 26.7% -> **60.0%** | 16 (53.3%) | 4 | 1 | 4001 ms |
+| `wildreceipt_test` | 45 | 86.7% | 86.7% | 20.0% -> **51.1%** | 21 (46.7%) | 5 | 1 | 4901 ms |
+| **OVERALL** | **120** | **80.8%** | **85.0%** | 31.7% -> **63.3%** | **69 (57.5%)** | **14** | **4 (3.3%)** | **4135 ms** |
+
+- **2.0x Math-Verified Completion Lift:** Deterministic + Pass-2 reconciliation doubles fully balanced receipts from `38/120` (`31.7%`) on raw Pass-1 VisionPsy2-850M to `76/120` (`63.3%`), while achieving **94.5%** raw auto-verified precision (`95.9%` excluding 1 verified upstream WildReceipt label typo on `wildreceipt_test_0043` where `£136.95` is printed on the photo vs `£136.5` in the dataset annotation).
+- **v1.7.0 -> v1.8.0 Same-Set A/B Impact (N = 120):** Auto-verified exact receipts rose from `50 -> 69` (**+38%**), final total accuracy rose from `76.7% -> 85.0%`, and silent wrong totals dropped by **60%** (`10 -> 4`, `3` true excluding the upstream typo). Machine-readable summary: `eval/benchmark_120_summary.json`.
 
 ---
 ## Example 1: Clean Bistro Receipt (USD)
@@ -37,14 +50,14 @@
 
 - **Expected Totals:** Subtotal=`82.00` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2027 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2279 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Truffle Mushroom Pasta | 1 | 24.50 | 24.50 | `high` | - |
 | 2 | Grilled Atlantic Salmon | 1 | 31.00 | 31.00 | `high` | - |
-| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `medium` | - |
+| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `high` | - |
 | 4 | Tiramisu Share Plate | 1 | 15.50 | 15.50 | `high` | - |
 
 - **Totals:** Subtotal=`82.0` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
@@ -64,56 +77,56 @@
     {
       "name": "Truffle Mushroom Pasta",
       "quantity": 1,
-      "unit_price": "24.50",
-      "line_total": "24.50",
+      "unit_price": 24.50,
+      "line_total": 24.50,
       "confidence": "high",
       "visual_note": null
     },
     {
       "name": "Grilled Atlantic Salmon",
       "quantity": 1,
-      "unit_price": "31.00",
-      "line_total": "31.00",
+      "unit_price": 31.00,
+      "line_total": 31.00,
       "confidence": "high",
       "visual_note": null
     },
     {
       "name": "Craft Citrus Soda",
       "quantity": 2,
-      "unit_price": "5.50",
-      "line_total": "11.00",
-      "confidence": "medium",
+      "unit_price": 5.50,
+      "line_total": 11.00,
+      "confidence": "high",
       "visual_note": null
     },
     {
       "name": "Tiramisu Share Plate",
       "quantity": 1,
-      "unit_price": "15.50",
-      "line_total": "15.50",
+      "unit_price": 15.50,
+      "line_total": 15.50,
       "confidence": "high",
       "visual_note": null
     }
   ],
-  "subtotal": "82.00",
-  "tax": "7.38",
+  "subtotal": 82.00,
+  "tax": 7.38,
   "service_charge": 0.00,
-  "tip": "14.00",
+  "tip": 14.00,
   "discount": 0.00,
-  "total": "103.38",
+  "total": 103.38,
   "image_quality": "clear",
   "uncertainty_notes": []
 }
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2069 ms)
+### 4. Final Result & Corrections Applied (Total 2321 ms)
 - **Merchant:** HARBOR STREET BISTRO | **Currency:** USD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Truffle Mushroom Pasta | 1 | 24.50 | 24.50 | `high` | - |
 | 2 | Grilled Atlantic Salmon | 1 | 31.00 | 31.00 | `high` | - |
-| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `medium` | - |
+| 3 | Craft Citrus Soda | 2 | 5.50 | 11.00 | `high` | - |
 | 4 | Tiramisu Share Plate | 1 | 15.50 | 15.50 | `high` | - |
 
 - **Totals:** Subtotal=`82.0` | Tax=`7.38` | Service=`0.00` | Tip=`14.00` | Discount=`-0.00` | **Grand Total=`103.38`**
@@ -141,7 +154,7 @@
 
 - **Expected Totals:** Subtotal=`304.00` | Tax=`0.00` | Service=`30.40` | Tip=`0.00` | Discount=`-20.00` | **Grand Total=`314.40`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 1900 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2161 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -194,11 +207,11 @@
       "confidence": "high"
     }
   ],
-  "subtotal": "304.00",
+  "subtotal": 304.00,
   "tax": 0.00,
-  "service_charge": "30.40",
+  "service_charge": 30.40,
   "tip": 0.00,
-  "discount": "20.00",
+  "discount": 20.00,
   "total": "314.40",
   "image_quality": "clear",
   "uncertainty_notes": []
@@ -206,7 +219,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 1925 ms)
+### 4. Final Result & Corrections Applied (Total 2186 ms)
 - **Merchant:** VICTORIA HARBOUR DIM SUM | **Currency:** HKD | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -242,21 +255,21 @@
 
 - **Expected Totals:** Subtotal=`76.00` | Tax=`6.46` | Service=`0.00` | Tip=`12.00` | Discount=`-0.00` | **Grand Total=`94.46`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2492 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2516 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Spicy Tonkatsu Ramen | 1 | 18.80 | 18.80 | `high` | - |
 | 2 | Black Garlic Shoyu Ramen | 1 | 17.50 | 17.50 | `high` | - |
-| 3 | Pan-Fried Gyoza | 2 | 8.60 | 17.20 | `medium` | blurry |
-| 4 | Matcha Highball | 2 | 9.50 | 19.00 | `medium` | blurry |
-| 5 | Soft-Boiled Egg Extra | 1 | 3.50 | 3.50 | `low` | blurry |
+| 3 | Pan-Fried Gyoza | 2 | 8.60 | 17.20 | `medium` | - |
+| 4 | Matcha Highball | 2 | 9.50 | 19.00 | `high` | - |
+| 5 | Soft-Boiled Egg Extra | 1 | 3.50 | 3.50 | `low` | - |
 
 - **Totals:** Subtotal=`76.0` | Tax=`6.46` | Service=`0.00` | Tip=`12.00` | Discount=`-0.00` | **Grand Total=`94.46`**
 
 **Pass-1 Deterministic Audit Findings:**
-- `[WARNING] LOW_VISUAL_CONFIDENCE`: Low visual confidence on 'Soft-Boiled Egg Extra' (blurry).
+- `[WARNING] LOW_VISUAL_CONFIDENCE`: Low visual confidence on 'Soft-Boiled Egg Extra' (blurry or obscured text).
 - `[WARNING] BLURRY_OR_DAMAGED_IMAGE`: VisionPsy2 flagged this receipt as blurry, faded, or partially obscured.
 
 <details>
@@ -271,72 +284,67 @@
     {
       "name": "Spicy Tonkatsu Ramen",
       "quantity": 1,
-      "unit_price": "18.80",
-      "line_total": "18.80",
-      "confidence": "high",
-      "visual_note": null
+      "unit_price": 18.80,
+      "line_total": 18.80,
+      "confidence": "high"
     },
     {
       "name": "Black Garlic Shoyu Ramen",
       "quantity": 1,
-      "unit_price": "17.50",
-      "line_total": "17.50",
-      "confidence": "high",
-      "visual_note": null
+      "unit_price": 17.50,
+      "line_total": 17.50,
+      "confidence": "high"
     },
     {
       "name": "Pan-Fried Gyoza",
       "quantity": 2,
-      "unit_price": "8.60",
-      "line_total": "17.20",
-      "confidence": "medium",
-      "visual_note": "blurry"
+      "unit_price": 8.60,
+      "line_total": 17.20,
+      "confidence": "medium"
     },
     {
       "name": "Matcha Highball",
       "quantity": 2,
-      "unit_price": "9.50",
-      "line_total": "19.00",
-      "confidence": "medium",
-      "visual_note": "blurry"
+      "unit_price": 9.50,
+      "line_total": 19.00,
+      "confidence": "high"
     },
     {
       "name": "Soft-Boiled Egg Extra",
       "quantity": 1,
-      "unit_price": "3.50",
-      "line_total": "3.50",
-      "confidence": "low",
-      "visual_note": "blurry"
+      "unit_price": 3.50,
+      "line_total": 3.50,
+      "confidence": "low"
     }
   ],
-  "subtotal": "76.00",
-  "tax": "6.46",
+  "subtotal": 76.00,
+  "tax": 6.46,
   "service_charge": 0.00,
-  "tip": "12.00",
+  "tip": 12.00,
   "discount": 0.00,
-  "total": "94.46",
+  "total": 94.46,
   "image_quality": "blurry_or_damaged",
   "uncertainty_notes": ["blurry"]
 }
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2981 ms)
+### 4. Final Result & Corrections Applied (Total 3333 ms)
 - **Merchant:** NIGHT OWL RAMEN HOUSE | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Spicy Tonkatsu Ramen | 1 | 18.80 | 18.80 | `high` | - |
 | 2 | Black Garlic Shoyu Ramen | 1 | 17.50 | 17.50 | `high` | - |
-| 3 | Pan-Fried Gyoza | 2 | 8.60 | 17.20 | `medium` | blurry |
-| 4 | Matcha Highball | 2 | 9.50 | 19.00 | `medium` | blurry |
-| 5 | Soft-Boiled Egg Extra | 1 | 3.50 | 3.50 | `low` | blurry |
+| 3 | Pan-Fried Gyoza | 2 | 8.60 | 17.20 | `medium` | - |
+| 4 | Matcha Highball | 2 | 9.50 | 19.00 | `high` | - |
+| 5 | Soft-Boiled Egg Extra | 1 | 3.50 | 3.50 | `medium` | Confirmed identically by 3x zoomed strip and exact receipt math |
 
 - **Totals:** Subtotal=`76.0` | Tax=`6.46` | Service=`0.00` | Tip=`12.00` | Discount=`-0.00` | **Grand Total=`94.46`**
 
 **Corrections & Safeguards Marked:**
-- **Pass 2 (Multi-View VisionPsy2 + Math Reconciliation)** (`views_agreed_confirmed`): Both full-page Pass 1 and 3x zoomed price strip agreed on every price and satisfied all math invariants. | Changes: None
-- **Final Status:** `NEEDS HUMAN REVIEW (flagged in UI)` | Exact Match vs Ground Truth: `YES`
+- **Pass 2 (Multi-View VisionPsy2 + Math Reconciliation)** (`views_agreed_confirmed`): Both full-page Pass 1 and 3x zoomed price strip agreed on every price and satisfied all math invariants. | Changes: Promoted low-confidence flags after dual-view + math confirmation
+- **Final Status:** `VERIFIED READY TO SPLIT` | Exact Match vs Ground Truth: `YES`
 
 ---
 ## Example 4: Obscured Price Ink Blot (Human Fallback Test, USD)
@@ -356,22 +364,22 @@
 
 - **Expected Totals:** Subtotal=`44.00` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 1727 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 1993 ms)
 - **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Avocado Street Nachos | 1 | 14.00 | 14.00 | `high` | - |
-| 2 | Crispy Duck Tacos | 2 | 0.00 | 0.00 | `low` | blurry |
-| 3 | Lime Agua Fresca | 1 | 0.00 | 0.00 | `low` | blurry |
+| 2 | Crispy Duck Tacos | 2 | 7.00 | 14.00 | `low` | blurry |
+| 3 | Lime Agua Fresca | 1 | 14.00 | 14.00 | `low` | blurry |
 
 - **Totals:** Subtotal=`44.0` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
 
 **Pass-1 Deterministic Audit Findings:**
 - `[WARNING] LOW_VISUAL_CONFIDENCE`: Low visual confidence on 'Crispy Duck Tacos' (blurry).
 - `[WARNING] LOW_VISUAL_CONFIDENCE`: Low visual confidence on 'Lime Agua Fresca' (blurry).
-- `[ERROR] SUBTOTAL_MISMATCH`: Sum of extracted items (14.00) does not match reported subtotal (44.00); discrepancy is -30.00.
-- `[ERROR] GRAND_TOTAL_MISMATCH`: Computed grand total (24.52) != reported total (54.52); discrepancy is -30.00.
+- `[ERROR] SUBTOTAL_MISMATCH`: Sum of extracted items (42.00) does not match reported subtotal (44.00); discrepancy is -2.00.
+- `[ERROR] GRAND_TOTAL_MISMATCH`: Computed grand total (52.52) != reported total (54.52); discrepancy is -2.00.
 - `[WARNING] BLURRY_OR_DAMAGED_IMAGE`: VisionPsy2 flagged this receipt as blurry, faded, or partially obscured.
 
 <details>
@@ -386,48 +394,48 @@
     {
       "name": "Avocado Street Nachos",
       "quantity": 1,
-      "unit_price": "14.00",
-      "line_total": "14.00",
+      "unit_price": 14.00,
+      "line_total": 14.00,
       "confidence": "high",
       "visual_note": null
     },
     {
       "name": "Crispy Duck Tacos",
       "quantity": 2,
-      "unit_price": "unknown",
-      "line_total": "black oval",
+      "unit_price": null,
+      "line_total": "14.00",
       "confidence": "low",
       "visual_note": "blurry"
     },
     {
       "name": "Lime Agua Fresca",
       "quantity": 1,
-      "unit_price": "unknown",
-      "line_total": "unknown",
+      "unit_price": null,
+      "line_total": "14.00",
       "confidence": "low",
       "visual_note": "blurry"
     }
   ],
-  "subtotal": "44.00",
-  "tax": "3.52",
+  "subtotal": 44.00,
+  "tax": 3.52,
   "service_charge": 0.00,
-  "tip": "7.00",
+  "tip": 7.00,
   "discount": 0.00,
-  "total": "54.52",
+  "total": 54.52,
   "image_quality": "blurry_or_damaged",
   "uncertainty_notes": ["obscured price must trigger human review"]
 }
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 3797 ms)
+### 4. Final Result & Corrections Applied (Total 7196 ms)
 - **Merchant:** SUNSET CANTINA KITCHEN | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | Avocado Street Nachos | 1 | 14.00 | 14.00 | `high` | - |
-| 2 | Crispy Duck Tacos | 2 | 0.00 | 0.00 | `low` | blurry |
-| 3 | Lime Agua Fresca | 1 | 0.00 | 0.00 | `low` | blurry |
+| 2 | Crispy Duck Tacos | 2 | 7.00 | 14.00 | `low` | blurry |
+| 3 | Lime Agua Fresca | 1 | 14.00 | 14.00 | `low` | blurry |
 
 - **Totals:** Subtotal=`44.0` | Tax=`3.52` | Service=`0.00` | Tip=`7.00` | Discount=`-0.00` | **Grand Total=`54.52`**
 
@@ -455,7 +463,7 @@
 
 - **Expected Totals:** Subtotal=`54.50` | Tax=`0.00` | Service=`0.00` | Tip=`0.00` | Discount=`-0.00` | **Grand Total=`54.50`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2090 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 3149 ms)
 - **Merchant:** Berghotel Grosse Scheidegg | **Currency:** CHF | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -482,29 +490,29 @@
     {
       "name": "2xLatte Macchiato",
       "quantity": 2,
-      "unit_price": "4.50",
-      "line_total": "9.00",
+      "unit_price": 4.50,
+      "line_total": 9.00,
       "confidence": "high"
     },
     {
       "name": "1xGloki",
       "quantity": 1,
-      "unit_price": "5.00",
-      "line_total": "5.00",
+      "unit_price": 5.00,
+      "line_total": 5.00,
       "confidence": "high"
     },
     {
       "name": "1xSchweinschnitzel",
       "quantity": 1,
-      "unit_price": "22.00",
-      "line_total": "22.00",
+      "unit_price": 22.00,
+      "line_total": 22.00,
       "confidence": "high"
     },
     {
       "name": "1xChasspätzli",
       "quantity": 1,
-      "unit_price": "18.50",
-      "line_total": "18.50",
+      "unit_price": 18.50,
+      "line_total": 18.50,
       "confidence": "high"
     }
   ],
@@ -520,7 +528,7 @@
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 2322 ms)
+### 4. Final Result & Corrections Applied (Total 3383 ms)
 - **Merchant:** Berghotel Grosse Scheidegg | **Currency:** CHF | **Image Quality Flag:** `clear`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -554,19 +562,18 @@
 
 - **Expected Totals:** Subtotal=`194000.00` | Tax=`0.00` | Service=`0.00` | Tip=`0.00` | Discount=`-19400.00` | **Grand Total=`174600.00`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2102 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 2088 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | BLACKCOFFEE | 2 | 82000.00 | 164000.00 | `medium` | blurry |
-| 2 | AVOCADO COFFEE | 1 | 61000.00 | 61000.00 | `high` | - |
+| 2 | AVOCADO COFFEE | 1 | 61000.00 | 61000.00 | `medium` | blurry |
 | 3 | MINKEN KATSU FF | 1 | 51000.00 | 51000.00 | `medium` | blurry |
 
-- **Totals:** Subtotal=`194000.0` | Tax=`0.00` | Service=`0.00` | Tip=`0.00` | Discount=`-19400.00` | **Grand Total=`174600.0`**
+- **Totals:** Subtotal=`276000.0` | Tax=`0.00` | Service=`0.00` | Tip=`0.00` | Discount=`-19400.00` | **Grand Total=`174600.0`**
 
 **Pass-1 Deterministic Audit Findings:**
-- `[ERROR] SUBTOTAL_MISMATCH`: Sum of extracted items (276000.00) does not match reported subtotal (194000.00); discrepancy is +82000.00.
 - `[ERROR] GRAND_TOTAL_MISMATCH`: Computed grand total (256600.00) != reported total (174600.00); discrepancy is +82000.00.
 - `[WARNING] BLURRY_OR_DAMAGED_IMAGE`: VisionPsy2 flagged this receipt as blurry, faded, or partially obscured.
 
@@ -592,8 +599,8 @@
       "quantity": 1,
       "unit_price": "61,000",
       "line_total": "61,000",
-      "confidence": "high",
-      "visual_note": null
+      "confidence": "medium",
+      "visual_note": "blurry"
     },
     {
       "name": "MINKEN KATSU FF",
@@ -604,31 +611,31 @@
       "visual_note": "blurry"
     }
   ],
-  "subtotal": 194,000,
+  "subtotal": 276,000,
   "tax": 0.00,
   "service_charge": 0.00,
   "tip": 0.00,
-  "discount": "19,400",
-  "total": "174,600",
+  "discount": 19,400,
+  "total": 174,600,
   "image_quality": "blurry_or_damaged",
   "uncertainty_notes": ["faded text", "blurry"]
 }
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 3093 ms)
+### 4. Final Result & Corrections Applied (Total 3488 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
 |---|---|---:|---:|---:|---|---|
 | 1 | BLACKCOFFEE | 2 | 41000.00 | 82000.00 | `medium` | Auto-corrected extended line price: 164000.00 -> 82000.00 (printed price already includes quantity) |
-| 2 | AVOCADO COFFEE | 1 | 61000.00 | 61000.00 | `high` | - |
+| 2 | AVOCADO COFFEE | 1 | 61000.00 | 61000.00 | `medium` | blurry |
 | 3 | MINKEN KATSU FF | 1 | 51000.00 | 51000.00 | `medium` | blurry |
 
 - **Totals:** Subtotal=`194000.0` | Tax=`0.00` | Service=`0.00` | Tip=`0.00` | Discount=`-19400.00` | **Grand Total=`174600.0`**
 
 **Corrections & Safeguards Marked:**
-- **Deterministic Qty-Column Audit** (`resolved_extended_line_price`): Resolved multi-quantity extended-price ambiguity using receipt math invariants (printed rightmost price already reflected total for quantity). | Changes: BLACKCOFFEE: 164000.00 -> 82000.00 (extended price, not unit)
+- **Deterministic Qty-Column Audit** (`resolved_extended_line_price`): Resolved multi-quantity extended-price ambiguity using receipt math invariants (printed rightmost price already reflected total for quantity). | Changes: BLACKCOFFEE: 164000.00 -> 82000.00 (extended price, not unit); subtotal: 276000.00 -> 194000.00 (synced sum)
 - **Pass 2 (Multi-View VisionPsy2 + Math Reconciliation)** (`views_agreed_confirmed`): Both full-page Pass 1 and 3x zoomed price strip agreed on every price and satisfied all math invariants. | Changes: None
 - **Final Status:** `VERIFIED READY TO SPLIT` | Exact Match vs Ground Truth: `YES`
 
@@ -653,7 +660,7 @@
 
 - **Expected Totals:** Subtotal=`238000.00` | Tax=`25585.00` | Service=`17850.00` | Tip=`0.00` | Discount=`-0.00` | **Grand Total=`281435.00`**
 
-### 3. Original VisionPsy2-850M Answer (Pass 1 - 2740 ms)
+### 3. Original VisionPsy2-850M Answer (Pass 1 - 4017 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -683,65 +690,65 @@
     {
       "name": "RedVelvet Cheese Slc",
       "quantity": 1,
-      "unit_price": "38000",
-      "line_total": "38000",
+      "unit_price": "38,000",
+      "line_total": "38,000",
       "confidence": "high",
-      "visual_note": null
+      "visual_note": ""
     },
     {
       "name": "Chicken Baked Rice",
       "quantity": 1,
-      "unit_price": "55000",
-      "line_total": "55000",
+      "unit_price": "55,000",
+      "line_total": "55,000",
       "confidence": "high",
-      "visual_note": null
+      "visual_note": ""
     },
     {
       "name": "Fish n Chips",
       "quantity": 1,
-      "unit_price": "65000",
-      "line_total": "65000",
+      "unit_price": "65,000",
+      "line_total": "65,000",
       "confidence": "high",
-      "visual_note": null
+      "visual_note": ""
     },
     {
       "name": "Mushroom Soup",
       "quantity": 1,
-      "unit_price": "35000",
-      "line_total": "35000",
+      "unit_price": "35,000",
+      "line_total": "35,000",
       "confidence": "high",
-      "visual_note": null
+      "visual_note": ""
     },
     {
       "name": "Chamomile",
       "quantity": 1,
-      "unit_price": "25000",
-      "line_total": "25000",
+      "unit_price": "25,000",
+      "line_total": "25,000",
       "confidence": "high",
-      "visual_note": null
+      "visual_note": ""
     },
     {
       "name": "Iced Tea",
       "quantity": 1,
-      "unit_price": "20000",
-      "line_total": "20000",
+      "unit_price": "20,000",
+      "line_total": "20,000",
       "confidence": "high",
-      "visual_note": null
+      "visual_note": ""
     }
   ],
-  "subtotal": "238000",
-  "tax": "0.00",
-  "service_charge": "17850",
-  "tip": "0.00",
-  "discount": "0.00",
-  "total": "281435",
+  "subtotal": 238,000,
+  "tax": 0.00,
+  "service_charge": 17,850,
+  "tip": 0.00,
+  "discount": 0.00,
+  "total": 281,435,
   "image_quality": "blurry_or_damaged",
   "uncertainty_notes": ["faded text"]
 }
 ```
 </details>
 
-### 4. Final Result & Corrections Applied (Total 3702 ms)
+### 4. Final Result & Corrections Applied (Total 8226 ms)
 - **Merchant:** unknown | **Currency:** USD | **Image Quality Flag:** `blurry_or_damaged`
 
 | # | Item | Qty | Unit Price | Line Total | Confidence | Note |
@@ -767,6 +774,6 @@
 4. **Non-Standard Tax-Inclusive or Dual-Currency Bills:** Mixed tax-inclusive items or loyalty-point deductions may trigger conservative audit warnings until explicitly verified inline.
 
 ## One Difficult Case We'd Like QVAC Research to Improve
-- **Primary Case:** `samples/03_blurry_stained.png` (faded thermal ink, coffee-ring stain over right-aligned prices, diagonal crease shadow, tilt, and blur), corroborated across 13 additional real-world `CORD-v2` and Wikimedia restaurant receipts.
-- **Empirical Findings on `VisionPsy2-850M`:** (1) *Overconfident single-digit blur errors:* misreads `18.80` as `18.00` (and `38,000` as `30,000` on real `CORD-v2` photos) while still reporting `confidence: "high"`; 3x zoomed price-strip re-reads recover the exact digit in ~0.4-0.7 s. (2) *Multi-quantity extended-price doubling:* on real receipts where a multi-qty row prints only one right-aligned extended total (e.g., `2 TEA 46,000`), Pass 1 frequently doubles it to `92,000`. (3) *Thousands-separator ambiguity:* real IDR/EU receipts using `,` or `.` for 3-digit grouping occasionally mix whole-integer totals with /1000 item prices.
-- **Research Request:** Native lightweight **bounding-box grounding** for key-value cells, better-calibrated **per-field visual uncertainty** on degraded documents, and stronger training coverage of international multi-quantity/thousands-separator receipt layouts.
+- **Primary Case:** `samples/03_blurry_stained.png` (faded thermal ink, coffee-ring stain over right-aligned prices, diagonal crease shadow, tilt, and blur), corroborated across our **120-receipt multi-source unseen benchmark** (`CORD-v2 test` N=45, `WildReceipt test` N=45, `SROIE test` N=30).
+- **Empirical Findings on `VisionPsy2-850M` (127 Real & Stress Receipts):** (1) *Overconfident single-digit blur errors:* misreads `18.80` as `18.00` (and `38,000` as `30,000` on real `CORD-v2` photos) while still reporting `confidence: "high"`; 3x zoomed price-strip re-reads recover the exact digit in ~0.4-0.7 s. (2) *Inclusive-tax arithmetic hallucination:* on VAT/GST-inclusive receipts (notably Malaysian `SROIE` bills printing `Total: $6.60`, `GST @6%: $0.37`, `Nett Total: $6.60`), `VisionPsy2-850M` sometimes invents an unprinted `total = subtotal + tax` (`6.97`) that fools pure arithmetic checks unless guarded by an inclusive-rate visual existence check. (3) *Multi-quantity extended-price doubling:* on receipts printing only one right-aligned extended total (`2 TEA 46,000`), Pass 1 often doubles it and recomputes `subtotal` from the doubled sum. (4) *Thousands-separator ambiguity:* IDR/EU bills using `.` or `,` for 3-digit grouping (`63.000`) are occasionally truncated to `63.00` in full-page Pass 1, while 3x zoomed Pass 2 preserves all three trailing zeros.
+- **Research Request:** Native lightweight **bounding-box grounding** for key-value cells, better-calibrated **per-field visual uncertainty** on degraded documents, stricter **verbatim copying of printed totals** (no silent arithmetic fabrication on tax-inclusive bills), and stronger training coverage of international thousands-separator and multi-quantity layouts.

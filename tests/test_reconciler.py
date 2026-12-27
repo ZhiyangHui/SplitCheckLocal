@@ -4,15 +4,20 @@ from __future__ import annotations
 
 from backend.reconciler import (
     extract_json_block as _extract_json_block,
+    is_suspect_inclusive_tax_hallucination,
     normalize_currency_code,
     parse_price_array as _parse_price_array,
     parse_receipt_payload,
     parse_single_item as _parse_single_item,
+    reconcile_hallucinated_inclusive_tax,
     reconcile_multiview_prices as _reconcile_multiview_prices,
     reconcile_qty_double_count as _reconcile_qty_double_count,
+    reconcile_subtotal_copied_from_total,
     reconcile_tax_inclusive as _reconcile_tax_inclusive,
+    reconcile_unit_price_copy_error,
 )
 from backend.schemas import ParsedReceipt, ReceiptItem
+from eval.run_benchmark import classify_outcome, is_total_exact, parse_gt_amount
 
 
 def _make_blurry_pass1_receipt() -> ParsedReceipt:
@@ -356,3 +361,192 @@ def test_reconciler_aligns_pass2_when_pass2_is_1000x_smaller() -> None:
     assert solved is not None
     assert step.action == "unique_math_verified_correction"
     assert solved.items[0].line_total == 38000.0
+
+
+def test_extract_json_block_fixes_unquoted_thousands_dots_decimal_commas_and_units() -> None:
+    """JSON sanitizer must fix 63.000 dot thousands, 63,000.00 commas, and bare 6EA tokens."""
+    raw = (
+        '{"merchant": "Cafe", "currency": "IDR", '
+        '"items": [{"name": "Bananas", "quantity": 6EA, "unit_price": 25.000, '
+        '"line_total": 25.000}], "subtotal": 25.000, "total": 63,000.00}'
+    )
+    parsed = _extract_json_block(raw)
+    assert parsed["items"][0]["quantity"] == "6EA"
+    assert parsed["items"][0]["line_total"] == 25000
+    assert parsed["total"] == 63000.0
+
+    item = _parse_single_item(1, parsed["items"][0])
+    assert item.quantity == 6.0
+
+
+def test_inclusive_tax_hallucination_detector_and_visual_reversion() -> None:
+    """Suspected Pass-1 inclusive tax addition must revert when Pass 2 omits added total."""
+    raw = ParsedReceipt(
+        merchant="Unihakka International",
+        currency="MYR",
+        items=[ReceiptItem(id="item_1", name="Vege", quantity=1, unit_price=6.60, line_total=6.60)],
+        subtotal=6.60,
+        tax=0.37,
+        total=6.97,
+    )
+    assert is_suspect_inclusive_tax_hallucination(raw)
+
+    # Paper strip actually prints 6.60 and 0.37, never 6.97
+    fixed, step = reconcile_hallucinated_inclusive_tax(raw, [6.60, 6.60, 0.37, 6.60])
+    assert fixed is not None
+    assert step.action == "reverted_hallucinated_tax_addition"
+    assert fixed.total == 6.60
+    assert fixed.tax == 0.0
+
+    # Genuine additive 6% tax (100 + 6 = 106) and US fractional sales tax (9.23%) must NOT trigger
+    additive = ParsedReceipt(
+        merchant="US Diner",
+        currency="MYR",
+        items=[ReceiptItem(id="item_1", name="Steak", quantity=1, unit_price=100, line_total=100)],
+        subtotal=100.0,
+        tax=6.0,
+        total=106.0,
+    )
+    assert not is_suspect_inclusive_tax_hallucination(additive)
+
+    us_sales_tax = ParsedReceipt(
+        merchant="Chipotle",
+        currency="USD",
+        items=[ReceiptItem(id="item_1", name="Bowl", quantity=1, unit_price=14.3, line_total=14.3)],
+        subtotal=14.30,
+        tax=1.32,
+        total=15.62,
+    )
+    assert not is_suspect_inclusive_tax_hallucination(us_sales_tax)
+
+
+def test_reconciler_upscales_entire_receipt_1000x_when_pass2_confirms_thousands() -> None:
+    """When Pass 1 dropped '.000' across all fields and Pass 2 confirms 1000x, upscale all."""
+    raw = ParsedReceipt(
+        merchant="XXI Cafe",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Tea", quantity=1, unit_price=25.0, line_total=25.0),
+            ReceiptItem(id="item_2", name="Caramel", quantity=1, unit_price=38.0, line_total=38.0),
+        ],
+        subtotal=63.0,
+        total=63.0,
+    )
+    solved, step = _reconcile_multiview_prices(raw, [25000.0, 38000.0, 63000.0, 70000.0])
+
+    assert solved is not None
+    assert step.action == "rescaled_receipt_1000x_from_pass2"
+    assert solved.total == 63000.0
+    assert solved.items[0].line_total == 25000.0
+
+
+def test_reconciler_corrects_misread_tax_and_zero_priced_topping_offset() -> None:
+    """Footer recovery must handle zero-priced add-ons and correct misread non-zero taxes."""
+    raw_zero = ParsedReceipt(
+        merchant="Yogurt Bar",
+        currency="IDR",
+        items=[
+            ReceiptItem(id="item_1", name="Sakura", quantity=1, unit_price=45455, line_total=45455),
+            ReceiptItem(
+                id="item_2", name="Sauce", quantity=1, unit_price=0, line_total=0, confidence="low"
+            ),
+        ],
+        subtotal=45455,
+        tax=0.0,
+        total=50000,
+    )
+    solved, step = _reconcile_multiview_prices(raw_zero, [45455.0, 4545.0, 50000.0])
+    assert solved is not None
+    assert step.action == "recovered_missing_footer_tax"
+    assert solved.tax == 4545.0
+    assert solved.items[1].confidence == "medium"
+
+    raw_tax = ParsedReceipt(
+        merchant="Sushi Bistro",
+        currency="USD",
+        items=[
+            ReceiptItem(id="item_1", name="Tea", quantity=1, unit_price=1.50, line_total=1.50),
+            ReceiptItem(id="item_2", name="Buffet", quantity=1, unit_price=53.98, line_total=53.98),
+        ],
+        subtotal=55.48,
+        tax=4.43,
+        total=59.97,
+    )
+    solved_tax, step_tax = _reconcile_multiview_prices(
+        raw_tax,
+        [1.50, 53.98, 55.48, 4.49, 59.97],
+    )
+    assert solved_tax is not None
+    assert step_tax.action == "corrected_footer_tax"
+    assert solved_tax.tax == 4.49
+
+
+def test_reconciler_fixes_unit_price_copy_error_and_subtotal_copied_from_total() -> None:
+    """Deterministic audits must fix copied unit_price and post-tax subtotal copies."""
+    raw_unit = ParsedReceipt(
+        merchant="Tapas",
+        currency="EUR",
+        items=[
+            ReceiptItem(id="item_1", name="Drink", quantity=3, unit_price=15.0, line_total=15.0),
+        ],
+        subtotal=15.0,
+        total=15.0,
+    )
+    fixed_unit, step_unit = reconcile_unit_price_copy_error(raw_unit)
+    assert fixed_unit is not None
+    assert step_unit is not None
+    assert fixed_unit.items[0].unit_price == 5.0
+
+    raw_sub = ParsedReceipt(
+        merchant="Bistro",
+        currency="USD",
+        items=[
+            ReceiptItem(id="item_1", name="Dinner", quantity=1, unit_price=81.52, line_total=81.52)
+        ],
+        subtotal=90.52,
+        tax=9.00,
+        total=90.52,
+    )
+    fixed_sub, step_sub = reconcile_subtotal_copied_from_total(raw_sub)
+    assert fixed_sub is not None
+    assert step_sub is not None
+    assert fixed_sub.subtotal == 81.52
+
+
+def test_benchmark_gt_amount_parser_and_outcome_buckets() -> None:
+    """Benchmark helpers must parse international ground-truth formats accurately."""
+    assert parse_gt_amount("2, 424.0 0") == 2424.0
+    assert parse_gt_amount("290, 00") == 290.0
+    assert parse_gt_amount("60.000") == 60000.0
+    assert parse_gt_amount("£ 136.95") == 136.95
+    assert is_total_exact(169.78, 169.80)
+    assert classify_outcome(False, True) == "VERIFIED_EXACT"
+    assert classify_outcome(True, False) == "SAFE_ESCALATED"
+    assert classify_outcome(False, False) == "SILENT_WRONG_TOTAL"
+
+
+def test_qty_double_count_reconciles_when_vlm_also_summed_doubled_subtotal() -> None:
+    """When VLM doubles a multi-qty row AND recomputes subtotal from it, grand total solves it."""
+    raw = ParsedReceipt(
+        merchant="CORD Cafe",
+        currency="IDR",
+        items=[
+            ReceiptItem(
+                id="item_1", name="Black Coffee", quantity=2, unit_price=82000, line_total=164000
+            ),
+            ReceiptItem(
+                id="item_2", name="Avocado", quantity=1, unit_price=61000, line_total=61000
+            ),
+            ReceiptItem(
+                id="item_3", name="Katsu", quantity=1, unit_price=51000, line_total=51000
+            ),
+        ],
+        subtotal=276000,
+        discount=19400,
+        total=174600,
+    )
+    fixed, step = _reconcile_qty_double_count(raw)
+    assert fixed is not None
+    assert step is not None
+    assert fixed.items[0].line_total == 82000.0
+    assert fixed.subtotal == 194000.0

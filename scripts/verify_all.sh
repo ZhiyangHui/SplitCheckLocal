@@ -23,7 +23,7 @@ echo "=== 1. Python syntax (py_compile) ==="
 echo "PASS: py_compile"
 
 echo "=== 2. Package imports ==="
-"$PYTHON_BIN" -c "import backend.config, backend.image_ops, backend.privacy, backend.schemas, backend.math_audit, backend.reconciler, backend.splitter, backend.settlement, backend.vision_client, backend.main, eval.run_eval"
+"$PYTHON_BIN" -c "import backend.config, backend.image_ops, backend.privacy, backend.schemas, backend.math_audit, backend.reconciler, backend.splitter, backend.settlement, backend.vision_client, backend.main, eval.run_eval, eval.run_benchmark"
 echo "PASS: imports"
 
 echo "=== 3. Offline unit & API tests (pytest) ==="
@@ -44,7 +44,7 @@ from pathlib import Path
 
 root = Path('.')
 cjk = re.compile(r'[\u4e00-\u9fff]')
-skip_dirs = {'.git', '.venv', 'models', 'logs', '__pycache__', '.pytest_cache'}
+skip_dirs = {'.git', '.venv', 'models', 'logs', 'data', '__pycache__', '.pytest_cache'}
 # Only frontend/i18n.js is explicitly permitted to hold Simplified Chinese UI strings
 allowed_cjk_files = {'frontend/i18n.js'}
 hits = []

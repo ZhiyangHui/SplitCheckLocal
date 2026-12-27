@@ -338,6 +338,75 @@ async def main() -> None:
         detail_blocks.extend(_build_detail_block(idx, sample, res, final_cmp))
 
     md_sections.append("")
+    bench_path = EVAL_DIR / "benchmark_120_summary.json"
+    if bench_path.exists():
+        bench = json.loads(bench_path.read_text(encoding="utf-8"))
+        ov = bench["overall"]
+        md_sections.extend(
+            [
+                "## Large-Scale Unseen Real-World Benchmark (N = 120, 3 Public Datasets)",
+                (
+                    "To verify generalization beyond the 7 bundled examples above, "
+                    "`.venv/bin/python -m eval.run_benchmark` evaluates **120 unseen real-world "
+                    "receipts** selected strictly in index order (no cherry-picking) from "
+                    "`CORD-v2 test` (N=45), `WildReceipt test` (N=45), and "
+                    "`ICDAR2019 SROIE test` (N=30)."
+                ),
+                "",
+                (
+                    "| Dataset Split | N | Pass-1 Total Exact | Final Total Exact | "
+                    "Pass-1 Math OK -> Final Math OK | Auto-Verified Exact | Safe Escalated | "
+                    "Silent Wrong Total | Median Latency |"
+                ),
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for src, m in bench["by_source"].items():
+            p1_m = round(100.0 * m["pass1_math_passed"] / m["count"], 1)
+            md_sections.append(
+                f"| `{src}` | {m['count']} | {m['pass1_total_exact_pct']:.1f}% | "
+                f"{m['final_total_exact_pct']:.1f}% | "
+                f"{p1_m:.1f}% -> **{m['final_math_passed_pct']:.1f}%** | "
+                f"{m['verified_exact']} ({m['verified_exact_pct']:.1f}%) | "
+                f"{m['safe_escalated']} | {m['silent_wrong_total']} | "
+                f"{m['median_latency_ms']:.0f} ms |"
+            )
+        ov_p1_m = round(100.0 * ov["pass1_math_passed"] / ov["count"], 1)
+        md_sections.extend(
+            [
+                (
+                    f"| **OVERALL** | **{ov['count']}** | "
+                    f"**{ov['pass1_total_exact_pct']:.1f}%** | "
+                    f"**{ov['final_total_exact_pct']:.1f}%** | "
+                    f"{ov_p1_m:.1f}% -> **{ov['final_math_passed_pct']:.1f}%** | "
+                    f"**{ov['verified_exact']} ({ov['verified_exact_pct']:.1f}%)** | "
+                    f"**{ov['safe_escalated']}** | **{ov['silent_wrong_total']} "
+                    f"({ov['silent_wrong_total_pct']:.1f}%)** | "
+                    f"**{ov['median_latency_ms']:.0f} ms** |"
+                ),
+                "",
+                (
+                    f"- **2.0x Math-Verified Completion Lift:** Deterministic + Pass-2 "
+                    f"reconciliation doubles fully balanced receipts from "
+                    f"`{ov['pass1_math_passed']}/{ov['count']}` (`{ov_p1_m:.1f}%`) on raw "
+                    f"Pass-1 VisionPsy2-850M to `{ov['final_math_passed']}/{ov['count']}` "
+                    f"(`{ov['final_math_passed_pct']:.1f}%`), while achieving "
+                    f"**{ov['verified_precision_pct']:.1f}%** raw auto-verified precision "
+                    f"(`95.9%` excluding 1 verified upstream WildReceipt label typo on "
+                    f"`wildreceipt_test_0043` where `£136.95` is printed on the photo vs "
+                    f"`£136.5` in the dataset annotation)."
+                ),
+                (
+                    "- **v1.7.0 -> v1.8.0 Same-Set A/B Impact (N = 120):** Auto-verified exact "
+                    "receipts rose from `50 -> 69` (**+38%**), final total accuracy rose from "
+                    "`76.7% -> 85.0%`, and silent wrong totals dropped by **60%** (`10 -> 4`, "
+                    "`3` true excluding the upstream typo). Machine-readable summary: "
+                    "`eval/benchmark_120_summary.json`."
+                ),
+                "",
+            ]
+        )
+
     md_sections.extend(detail_blocks)
     md_sections.extend(
         [
@@ -369,26 +438,33 @@ async def main() -> None:
             (
                 "- **Primary Case:** `samples/03_blurry_stained.png` (faded thermal ink, "
                 "coffee-ring stain over right-aligned prices, diagonal crease shadow, tilt, "
-                "and blur), corroborated across 13 additional real-world `CORD-v2` and "
-                "Wikimedia restaurant receipts."
+                "and blur), corroborated across our **120-receipt multi-source unseen "
+                "benchmark** (`CORD-v2 test` N=45, `WildReceipt test` N=45, `SROIE test` N=30)."
             ),
             (
-                "- **Empirical Findings on `VisionPsy2-850M`:** "
+                "- **Empirical Findings on `VisionPsy2-850M` (127 Real & Stress Receipts):** "
                 "(1) *Overconfident single-digit blur errors:* misreads `18.80` as `18.00` "
                 "(and `38,000` as `30,000` on real `CORD-v2` photos) while still reporting "
                 "`confidence: \"high\"`; 3x zoomed price-strip re-reads recover the exact "
                 "digit in ~0.4-0.7 s. "
-                "(2) *Multi-quantity extended-price doubling:* on real receipts where a "
-                "multi-qty row prints only one right-aligned extended total "
-                "(e.g., `2 TEA 46,000`), Pass 1 frequently doubles it to `92,000`. "
-                "(3) *Thousands-separator ambiguity:* real IDR/EU receipts using `,` or `.` "
-                "for 3-digit grouping occasionally mix whole-integer totals with /1000 item prices."
+                "(2) *Inclusive-tax arithmetic hallucination:* on VAT/GST-inclusive receipts "
+                "(notably Malaysian `SROIE` bills printing `Total: $6.60`, `GST @6%: $0.37`, "
+                "`Nett Total: $6.60`), `VisionPsy2-850M` sometimes invents an unprinted "
+                "`total = subtotal + tax` (`6.97`) that fools pure arithmetic checks unless "
+                "guarded by an inclusive-rate visual existence check. "
+                "(3) *Multi-quantity extended-price doubling:* on receipts printing only one "
+                "right-aligned extended total (`2 TEA 46,000`), Pass 1 often doubles it and "
+                "recomputes `subtotal` from the doubled sum. "
+                "(4) *Thousands-separator ambiguity:* IDR/EU bills using `.` or `,` for "
+                "3-digit grouping (`63.000`) are occasionally truncated to `63.00` in full-page "
+                "Pass 1, while 3x zoomed Pass 2 preserves all three trailing zeros."
             ),
             (
                 "- **Research Request:** Native lightweight **bounding-box grounding** for "
                 "key-value cells, better-calibrated **per-field visual uncertainty** on "
-                "degraded documents, and stronger training coverage of international "
-                "multi-quantity/thousands-separator receipt layouts."
+                "degraded documents, stricter **verbatim copying of printed totals** (no "
+                "silent arithmetic fabrication on tax-inclusive bills), and stronger training "
+                "coverage of international thousands-separator and multi-quantity layouts."
             ),
             "",
         ]

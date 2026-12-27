@@ -309,7 +309,18 @@ export const TRANSLATIONS = {
       "3 倍放大价格列在底部实测读回遗漏的服务费（{svc}）与税费（{tax}），补齐总额（{tot}）。",
     pass2PhantomSubZh:
       "一轮与 3 倍放大价格列全部菜品一致且匹配应付总额（{tot}），已自动修正未印出的偏差小计（{oldSub}）。",
+    pass2RevertedTaxAddZh:
+      "一轮总额（{oldTot}）并未印在纸面上；3 倍放大价格列证实原含税应付总额为（{sub}），" +
+      "已撤销重复叠加的 {tax} 税费。",
+    pass2CorrectedTaxZh:
+      "3 倍放大底部价格列修正了误读税额（{oldTax} → {newTax}），与应付总额（{tot}）精确一致。",
+    pass2DerivedUnitZh: "已按多份行总价自动反算单价，消除一轮将行总价误抄入单价的冲突。",
+    pass2Rescaled1000xZh:
+      "3 倍放大价格列确认整单采用 3 位千分位计数法，已自动将一轮缩水金额还原 1000 倍。",
     pass2NotPrintedLabel: "（小票未印小计行）",
+    pass2RevertedAddLabel: "（撤销未印出的重复加税）",
+    pass2PreTaxSumLabel: "（税前菜品合计）",
+    pass2Scale1000xLabel: "（3 倍放大条确认千分位 1000×）",
     visualNoteBlurred: "局部模糊/遮挡",
     visualNoteFaded: "字迹褪色",
     visualNoteStained: "存在污渍干扰",
@@ -482,6 +493,32 @@ export function localizeBackendText(lang, raw) {
       oldSub: phantomSubMatch[2],
     });
   }
+  const revertedTaxMatch = raw.match(
+    /Pass-1 Total \(([\d.]+)\) was NOT printed.*?Total \(([\d.]+)\) with ([\d.]+)/
+  );
+  if (revertedTaxMatch) {
+    return t(lang, "pass2RevertedTaxAddZh", {
+      oldTot: revertedTaxMatch[1],
+      sub: revertedTaxMatch[2],
+      tax: revertedTaxMatch[3],
+    });
+  }
+  const corrTaxMatch = raw.match(
+    /corrected misread tax \(([\d.]+) -> ([\d.]+)\) to match grand total \(([\d.]+)\)/
+  );
+  if (corrTaxMatch) {
+    return t(lang, "pass2CorrectedTaxZh", {
+      oldTax: corrTaxMatch[1],
+      newTax: corrTaxMatch[2],
+      tot: corrTaxMatch[3],
+    });
+  }
+  if (raw.includes("Derived per-unit price from extended line total")) {
+    return t(lang, "pass2DerivedUnitZh");
+  }
+  if (raw.includes("rescaled Pass-1 amounts by 1000x")) {
+    return t(lang, "pass2Rescaled1000xZh");
+  }
   const lower = raw.trim().toLowerCase();
   if (["blurry", "blurred", "obscured", "ink blot", "partially obscured"].includes(lower)) {
     return t(lang, "visualNoteBlurred");
@@ -496,11 +533,16 @@ export function localizeBackendText(lang, raw) {
     .replace(/^service_charge:\s*/i, "服务费：")
     .replace(/^tax:\s*/i, "税费：")
     .replace(/^subtotal:\s*/i, "小计：")
+    .replace(/^total:\s*/i, "总额：")
+    .replace(/^discount:\s*/i, "折扣：")
     .replaceAll("(from 3x zoomed strip)", t(lang, "pass2FromStripLabel"))
     .replaceAll("(from 3x zoomed footer)", t(lang, "pass2FromFooterLabel"))
     .replaceAll("(extended price, not unit)", t(lang, "pass2ExtPriceLabel"))
     .replaceAll("(already included in Total)", t(lang, "pass2TaxInclLabel"))
-    .replaceAll("(not printed on receipt)", t(lang, "pass2NotPrintedLabel"));
+    .replaceAll("(not printed on receipt)", t(lang, "pass2NotPrintedLabel"))
+    .replaceAll("(reverted unprinted addition)", t(lang, "pass2RevertedAddLabel"))
+    .replaceAll("(pre-tax item sum)", t(lang, "pass2PreTaxSumLabel"))
+    .replaceAll("(1000x thousands scale from 3x strip)", t(lang, "pass2Scale1000xLabel"));
 }
 
 /**

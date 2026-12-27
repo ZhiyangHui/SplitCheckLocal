@@ -36,14 +36,20 @@ from backend.image_ops import (
 from backend.math_audit import audit_receipt
 from backend.privacy import detect_sensitive_tokens, redact_receipt_to_data_url
 from backend.reconciler import (
+    THOUSANDS_RATIO_MAX,
+    THOUSANDS_RATIO_MIN,
     extract_json_block as _extract_json_block,
+    is_suspect_inclusive_tax_hallucination as _is_suspect_inclusive_tax_hallucination,
     normalize_currency_code,
     parse_price_array as _parse_price_array,
     parse_receipt_payload as _parse_receipt_payload,
     parse_single_item as _parse_single_item,
+    reconcile_hallucinated_inclusive_tax as _reconcile_hallucinated_inclusive_tax,
     reconcile_multiview_prices as _reconcile_multiview_prices,
     reconcile_qty_double_count as _reconcile_qty_double_count,
+    reconcile_subtotal_copied_from_total as _reconcile_subtotal_copied_from_total,
     reconcile_tax_inclusive as _reconcile_tax_inclusive,
+    reconcile_unit_price_copy_error as _reconcile_unit_price_copy_error,
 )
 from backend.schemas import (
     AnalyzeReceiptResponse,
@@ -104,13 +110,18 @@ PASS1_PROMPT = (
     "- Currency: use the primary 3-letter ISO code printed next to items/Total "
     "(HK$->HKD, US$->USD, Rp->IDR, CHF, EUR, GBP, JPY, RMB->CNY); "
     "ignore secondary exchange lines.\n"
-    "- Numbers: write valid JSON numbers WITHOUT commas (write 38000, NEVER 38,000 or 38.00).\n"
-    "- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If tax says 'Incl.' or "
-    "'included' (already inside Total), set tax=0.00 and copy the printed Total verbatim.\n"
-    '- "discount" must be positive (e.g., 20.00 if printed as -20.00).\n'
+    "- Numbers: write valid JSON numbers WITHOUT thousands separators (write 38000, NEVER "
+    "38,000 or 38.000). Write plain numeric quantities (write 6, NEVER 6EA).\n"
+    "- Total: NEVER compute total yourself by adding subtotal + tax. Copy the exact printed "
+    "payable amount (Total / Nett Total / Amount Due / Balance Due) verbatim from the receipt.\n"
+    "- Tax: copy added tax lines (Tax, VAT, GST, PB1, SST) into 'tax'. If GST/VAT/MwSt is "
+    "marked 'Incl.'/'Inclusive' or shown only in a bottom tax summary table (already inside "
+    "the printed Total/Nett Total), set tax=0.00.\n"
+    '- "discount" must be positive (e.g., 20.00 if printed as -20.00); never put cash/card '
+    "payment amounts into discount.\n"
     '- Multi-qty lines: if explicit "@ unit_price" is printed, compute line_total=qty*unit_price. '
     "If only ONE right-aligned price is printed ('2 PASTRY 24000'), it is ALREADY line_total "
-    "(do NOT multiply by qty again).\n"
+    "(set unit_price=line_total/qty; do NOT multiply by qty again).\n"
     '- Mark blurry/stained prices confidence="low" with visual_note. Never invent hidden items.'
 )
 
@@ -203,6 +214,7 @@ async def _run_pass2a_price_strip(
     prepared_img: Image.Image,
     raw_receipt: ParsedReceipt,
     settings: AppSettings,
+    check_inclusive_hallucination: bool = False,
 ) -> tuple[ParsedReceipt | None, CorrectionStep, PassTrace, str]:
     """Crop and re-read the right-aligned price strip, then reconcile against Pass 1.
 
@@ -211,6 +223,7 @@ async def _run_pass2a_price_strip(
         prepared_img: Normalized receipt PIL image.
         raw_receipt: Pass-1 ParsedReceipt result.
         settings: Active runtime settings.
+        check_inclusive_hallucination: When True, verify suspected tax-added totals visually.
 
     Returns:
         Tuple of (reconciled receipt or None, CorrectionStep, PassTrace, crop PNG data URL).
@@ -235,6 +248,9 @@ async def _run_pass2a_price_strip(
 
     try:
         clean_nums = _parse_price_array(raw_text)
+        if check_inclusive_hallucination:
+            reconciled, step = _reconcile_hallucinated_inclusive_tax(raw_receipt, clean_nums)
+            return reconciled, step, trace, crop_url
         reconciled, step = _reconcile_multiview_prices(raw_receipt, clean_nums)
         return reconciled, step, trace, crop_url
     except ValueError as exc:
@@ -252,6 +268,7 @@ async def _run_pass2b_shadow_fallback(
     client: httpx.AsyncClient,
     prepared_img: Image.Image,
     settings: AppSettings,
+    pass1_total: float | None = None,
 ) -> tuple[ParsedReceipt | None, MathAuditReport | None, CorrectionStep, PassTrace]:
     """Run shadow-normalized full-receipt fallback when Pass 2A still fails math checks.
 
@@ -259,6 +276,7 @@ async def _run_pass2b_shadow_fallback(
         client: Active HTTP client connected to local llama-server.
         prepared_img: Normalized receipt PIL image.
         settings: Active runtime settings.
+        pass1_total: Optional Pass-1 total used to reject 1000x scale collapses in Pass 2B.
 
     Returns:
         Tuple of (verified receipt or None, its audit or None, CorrectionStep, PassTrace).
@@ -285,7 +303,27 @@ async def _run_pass2b_shadow_fallback(
         if not isinstance(parsed, dict):
             raise ValueError("Pass 2B did not return a JSON object")
         cand = _parse_receipt_payload(parsed)
-        cand_audit = audit_receipt(cand)
+        cand, cand_audit, _ = _apply_deterministic_fixes(cand, audit_receipt(cand))
+        # Reject 1000x scale collapses (e.g. Pass 1 read 118000, Pass 2B shrank to 118.0)
+        if (
+            pass1_total is not None
+            and pass1_total > 0
+            and cand.total is not None
+            and cand.total > 0
+        ):
+            ratio = pass1_total / cand.total
+            if THOUSANDS_RATIO_MIN <= ratio <= THOUSANDS_RATIO_MAX:
+                step = CorrectionStep(
+                    stage="Pass 2B (Shadow-Normalized Full-Receipt Fallback)",
+                    action="rejected_scale_collapse",
+                    detail=(
+                        f"Rejected Pass-2B 1000x scale drop ({cand.total:.2f} vs "
+                        f"Pass-1 {pass1_total:.2f}); flagged for human review."
+                    ),
+                    changed_fields=[],
+                )
+                return None, None, step, trace
+
         if cand_audit.passed and cand.items:
             step = CorrectionStep(
                 stage="Pass 2B (Shadow-Normalized Full-Receipt Fallback)",
@@ -317,7 +355,7 @@ def _apply_deterministic_fixes(
     receipt: ParsedReceipt,
     audit: MathAuditReport,
 ) -> tuple[ParsedReceipt, MathAuditReport, list[CorrectionStep]]:
-    """Run zero-latency deterministic audits (tax-inclusive and doubled multi-qty prices).
+    """Run zero-latency deterministic audits iteratively until no rule applies or math passes.
 
     Args:
         receipt: Raw Pass-1 ParsedReceipt.
@@ -329,15 +367,27 @@ def _apply_deterministic_fixes(
     current_receipt = receipt.model_copy(deep=True)
     current_audit = audit
     steps: list[CorrectionStep] = []
+    reconcilers = (
+        _reconcile_unit_price_copy_error,
+        _reconcile_qty_double_count,
+        _reconcile_tax_inclusive,
+        _reconcile_subtotal_copied_from_total,
+    )
 
-    for reconciler in (_reconcile_tax_inclusive, _reconcile_qty_double_count):
-        if current_audit.passed or not current_receipt.items:
+    # Iterate at most twice so chaining (e.g. qty fix -> tax-inclusive fix) converges cleanly
+    for _ in range(2):
+        changed_in_round = False
+        for reconciler in reconcilers:
+            if current_audit.passed or not current_receipt.items:
+                return current_receipt, current_audit, steps
+            fixed, step = reconciler(current_receipt)
+            if fixed is not None and step is not None:
+                current_receipt = fixed
+                current_audit = audit_receipt(current_receipt)
+                steps.append(step)
+                changed_in_round = True
+        if not changed_in_round:
             break
-        fixed, step = reconciler(current_receipt)
-        if fixed is not None and step is not None:
-            current_receipt = fixed
-            current_audit = audit_receipt(current_receipt)
-            steps.append(step)
 
     return current_receipt, current_audit, steps
 
@@ -405,10 +455,14 @@ async def _run_inference_pipeline(
     raw_audit = audit_receipt(raw_receipt)
     final_receipt, final_audit, corrections = _apply_deterministic_fixes(raw_receipt, raw_audit)
 
+    suspect_inclusive_hallucination = (
+        final_audit.passed and _is_suspect_inclusive_tax_hallucination(final_receipt)
+    )
     trigger_pass2 = (
         not final_audit.passed
         or bool(final_audit.low_confidence_item_ids)
         or final_receipt.image_quality == "blurry_or_damaged"
+        or suspect_inclusive_hallucination
     )
     if trigger_pass2 and final_receipt.items:
         rec_2a, step_2a, trace_2a, pass2_crop_url = await _run_pass2a_price_strip(
@@ -416,18 +470,26 @@ async def _run_inference_pipeline(
             prepared_img,
             final_receipt,
             active,
+            check_inclusive_hallucination=suspect_inclusive_hallucination,
         )
         traces.append(trace_2a)
         corrections.append(step_2a)
         if rec_2a is not None:
             final_receipt = rec_2a
             final_audit = audit_receipt(final_receipt)
+            if not final_audit.passed:
+                final_receipt, final_audit, extra_steps = _apply_deterministic_fixes(
+                    final_receipt,
+                    final_audit,
+                )
+                corrections.extend(extra_steps)
 
         if not final_audit.passed:
             rec_2b, aud_2b, step_2b, trace_2b = await _run_pass2b_shadow_fallback(
                 client,
                 prepared_img,
                 active,
+                pass1_total=final_receipt.total,
             )
             traces.append(trace_2b)
             corrections.append(step_2b)
@@ -516,6 +578,15 @@ async def analyze_receipt_image(
             )
         )
 
+    unresolved_tax_guard = any(
+        c.action in {"inclusive_tax_check_inconclusive", "parse_error"}
+        and "Inclusive-Tax" in c.stage
+        for c in corrections
+    ) or (
+        trigger_pass2
+        and _is_suspect_inclusive_tax_hallucination(final_receipt)
+        and not any(c.action == "confirmed_additive_tax_on_receipt" for c in corrections)
+    )
     redacted_url = await asyncio.to_thread(
         redact_receipt_to_data_url,
         prepared_img,
@@ -530,7 +601,11 @@ async def analyze_receipt_image(
         final_audit=final_audit,
         second_pass_triggered=trigger_pass2,
         auto_corrections=corrections,
-        needs_human_review=not final_audit.passed or bool(final_audit.low_confidence_item_ids),
+        needs_human_review=(
+            not final_audit.passed
+            or bool(final_audit.low_confidence_item_ids)
+            or unresolved_tax_guard
+        ),
         traces=traces,
         pass2_crop_data_url=pass2_crop_url,
         redacted_preview_data_url=redacted_url,
